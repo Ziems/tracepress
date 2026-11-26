@@ -1,4 +1,6 @@
-# Models
+---
+title: "Models"
+---
 
 TracePress has no default model. Every LM operator needs one, and you pick it in one of
 three ways:

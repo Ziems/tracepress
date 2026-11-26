@@ -1,4 +1,6 @@
-# Telemetry
+---
+title: "Telemetry"
+---
 
 TracePress sends anonymous usage events to PostHog. They help us see which models, operators,
 pipelines and features people use. The first time it sends, it prints a

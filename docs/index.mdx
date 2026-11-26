@@ -1,0 +1,41 @@
+---
+title: TracePress
+description: "LLM-powered map/reduce over your agent traces."
+---
+
+TracePress runs LLM-powered map/reduce over your agent traces, so you can ask questions of
+hundreds of runs in a few lines of Python. Point it at trajectories and ask, for example:
+
+- *Why did these runs fail, and what do the failures have in common?*
+- *Which commands break most often?*
+- *What is this agent doing right now, and is it stuck?*
+- *When are my users frustrated and what is causing it?*
+
+The same pipeline runs on a finished batch or a live stream. It's built on [DSPy](https://dspy.ai).
+
+<CardGroup cols={2}>
+  <Card title="Quickstart" icon="rocket" href="/quickstart">
+    Install TracePress and run your first pipeline.
+  </Card>
+  <Card title="Sources" icon="database" href="/sources">
+    Harbor jobs, Claude Code and Codex sessions, OpenTelemetry.
+  </Card>
+  <Card title="Watch runs live" icon="radio" href="/streaming">
+    Running notes per trial, and pipelines on a server.
+  </Card>
+  <Card title="Models" icon="microchip" href="/models">
+    OpenRouter, Portkey, Jev, local models and more.
+  </Card>
+</CardGroup>
+
+## Use it from your coding agent
+
+TracePress ships skills that teach Claude Code, Codex, Cursor and other coding agents to build
+and run pipelines for you:
+
+```bash
+npx skills add Ziems/tracepress
+```
+
+Then ask in plain words: *"Load the Harbor job in jobs/my-job, find out why the failed runs
+failed, and give me the common failure modes per task."*

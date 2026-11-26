@@ -1,0 +1,77 @@
+---
+title: Quickstart
+description: "Install TracePress and find out why your runs failed."
+---
+
+## Install
+
+```bash
+uv add tracepress        # or: pip install tracepress
+```
+
+## Pick a model
+
+```python
+import os
+import tracepress as tp
+
+os.environ["OPENROUTER_API_KEY"] = "sk-or-..."
+tp.configure(lm="openrouter:openai/gpt-6-luna")
+```
+
+See [Models](/models) for other providers and for Jev, the recommended model for
+classification-only stages.
+
+## Why did these runs fail?
+
+Summarize every step, then roll the summaries up per trial and per task:
+
+```python
+import dspy
+
+src = tp.read.harbor("jobs/my-job")
+# failed_tests and failed_runs are small reduces: see examples/failure_modes.py
+
+notes = src.steps.lm_map("step -> what_happened, is_mistake: bool", instructions="Summarize this step ...")
+
+per_trial = notes.join(src.trials, on="trial").join(failed_tests, on="trial").group_by("trial").lm_reduce(
+    "instruction, reward, failed_tests, what_happened, is_mistake -> summary, failure_mode",
+    instructions="Explain the failure using the failed tests ...")
+
+per_task = per_trial.join(failed_runs, on="task").group_by("task").lm_reduce(
+    "task, failed_runs, summary, failure_mode, reward -> common_failures: list[str], what_passing_runs_did_differently",
+    instructions="Say what the agent was supposed to do and what it did ...",
+    module=dspy.ChainOfThought)
+```
+
+Signatures are one-line DSPy strings: inputs bind to columns by name, and outputs become new
+columns. `step` is the whole step (its message, reasoning, tool calls and output). The full
+pipeline is in
+[examples/failure_modes.py](https://github.com/Ziems/tracepress/blob/main/examples/failure_modes.py).
+
+## Drill down and rerun
+
+Every row keeps its key, so you can drill from any summary back to the exact steps behind it.
+Reruns come from the cache, so you only pay for prompts that changed.
+
+```python
+top = per_task.collect(lineage=True)[0]
+top.inputs()                              # the per-trial rows behind it
+top.inputs()[0].inputs()                  # ...down to a run's steps
+
+what_if = per_task.rerun(edit={("trial", "t1"): ("trial", "t2")})   # as if run t1 had gone like t2
+what_if.collect(); tp.last_run()
+```
+
+## Tune a prompt
+
+If you have labels for some rows, tune a step's prompt against them with GEPA:
+
+```python
+labels = pd.read_csv("doom_loop_labels.csv")          # trial, doom_loop
+detector = src.steps.group_by("trial").lm_reduce("source, message, tool_calls -> doom_loop: bool")
+detector = detector.optimize(labels, metric="doom_loop")
+print(detector.optimize_report)                       # held-out score before and after
+```
+
+Results come back as plain rows, or as pandas with `.to_pandas()`.
