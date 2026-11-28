@@ -295,6 +295,7 @@ Placeholders exist so no single format shapes the design. Unimplemented adapters
 | `tp.read.harbor` | Harbor job / trials dir | dataset > task > trial > step | v1 |
 | `tp.read.claude_code` | Claude Code / Agent SDK session `.jsonl` | project > session > step (+ subagent sidechains) | v1 |
 | `tp.read.codex` | Codex CLI rollout `.jsonl` | project > session > step | v1 |
+| `tp.read.t3` | T3 Code v2 orchestration SQLite database | thread > run > step | v1 |
 | `tp.read.otel` | OpenTelemetry spans (GenAI, OpenInference, OpenLLMetry) as OTLP JSON | trace > span, trace > step | v1 |
 | `tp.watch.otlp` | Live OTLP/HTTP receiver (protobuf or JSON) | trace > span, trace > step | v1 |
 | `tp.read.dspy` | DSPy program traces | run > module call (nested) > LM call | placeholder |
@@ -380,6 +381,27 @@ Handling:
   lines repeat the response items, so only their token counts are read. The older bare
   rollout format is read too.
 - A torn last line (a session still being written) is skipped.
+
+### T3 Code adapter
+
+`tp.read.t3(path=None, *, thread_id=None)` opens `~/.t3/userdata/statev2.sqlite`
+read-only. If `T3CODE_HOME` is set, the default is
+`$T3CODE_HOME/userdata/statev2.sqlite`. Pass a SQLite file path to override the
+default, or pass a T3 thread ID to restrict the read. Each collection is finite
+and reads one run at a time.
+
+| Table | Grain | Columns |
+|---|---|---|
+| `runs` | thread > run | run ordinal, provider (`agent`), requested model, prompt, status, success, error, timestamps, duration |
+| `steps` | thread > run > step | ATIF step columns, provider, turn item ID, type, status, error |
+| `tool_calls` | thread > run > step > call | name, arguments, result, error flag, timestamp |
+
+T3 turn items supply the step order. User and assistant messages, reasoning,
+errors, and tool activity each produce a step. The reader uses the run's stored
+prompt when the matching user turn item is absent. Tool activity includes
+commands, dynamic tools, file changes, searches, and subagent calls. Image
+attachments are skipped. Image blocks in tool content are replaced with a
+placeholder.
 
 ### OpenTelemetry adapters
 

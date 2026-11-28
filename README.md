@@ -246,6 +246,10 @@ steps = src.steps.filter(lambda r: r.source == "user")
 moments = steps.lm_map("message -> frustrated: bool, about", instructions="Is the user frustrated with the agent?")
 ```
 
+Use `tp.read.t3()` to read T3 Code's local SQLite database. The reader exposes `runs`,
+`steps`, and `tool_calls`. Pass `thread_id=` to read a single T3 thread or pass a
+`statev2.sqlite` path to read a database from another location.
+
 ## OpenTelemetry
 
 `tp.read.otel(path)` reads OTLP JSON files, and `tp.watch.otlp()` receives traces live from any

@@ -7,6 +7,7 @@ from .otel import OTelAdapter, read_otel
 from .otlp import OTLPReceiver, otlp
 from .placeholders import read_chatgpt, read_dspy
 from .replay import ReplayAdapter, replay
+from .t3 import T3Adapter, read_t3
 
 __all__ = [
     "ATIFAdapter",
@@ -18,6 +19,7 @@ __all__ = [
     "OTelAdapter",
     "ReplayAdapter",
     "RowsAdapter",
+    "T3Adapter",
     "from_pandas",
     "from_rows",
     "otlp",
@@ -28,5 +30,6 @@ __all__ = [
     "read_dspy",
     "read_harbor",
     "read_otel",
+    "read_t3",
     "replay",
 ]
