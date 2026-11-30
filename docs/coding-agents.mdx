@@ -1,0 +1,35 @@
+---
+title: Use it from your coding agent
+description: "Skills that teach coding agents to build and run TracePress pipelines."
+---
+
+TracePress ships skills that teach Claude Code, Codex, Cursor and other coding agents to build
+and run pipelines for you:
+
+```bash
+npx skills add Ziems/tracepress
+```
+
+Then ask in plain words: *"Load the Harbor job in jobs/my-job, find out why the failed runs
+failed, and give me the common failure modes per task."*
+
+## The skills
+
+| Skill | Use it to |
+|---|---|
+| `tracepress-analyze-traces` | Find failure modes, summarize or compare runs, and dig into steps, trials and tasks. |
+| `tracepress-stream-traces` | Watch agents live: running state per trace, stuck detection, alerts, and pipelines kept running on a server. |
+| `tracepress-add-adapter` | Add a trace format TracePress can't read yet. |
+
+They live in [`skills/`](https://github.com/Ziems/tracepress/tree/main/skills) in the repository.
+
+## Next steps
+
+<CardGroup cols={2}>
+  <Card title="Quickstart" icon="rocket" href="/quickstart">
+    Write your first pipeline by hand.
+  </Card>
+  <Card title="Use cases" icon="book-open" href="/use-cases">
+    Questions to ask, with recipes.
+  </Card>
+</CardGroup>

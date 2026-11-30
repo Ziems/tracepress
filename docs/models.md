@@ -127,3 +127,8 @@ These are added to the prices already configured; an entry for a model that alre
 price replaces it.
 
 Calls to models with no known price are counted as `unpriced_calls` instead of being guessed.
+
+## Next steps
+
+- [Tune a prompt](/optimize): improve a step against your labels.
+- [Use cases](/use-cases): recipes to run.

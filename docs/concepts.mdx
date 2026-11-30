@@ -1,0 +1,99 @@
+---
+title: Concepts
+description: "Tables, signatures, operators, streams and lineage."
+---
+
+A TracePress pipeline is a chain of operators over tables of trace rows, where some operators
+call an LLM with a one-line signature.
+
+## Tables and keys
+
+A source gives you **tables**: Harbor has `steps`, `trials` and `tests`, coding-agent sessions
+have `sessions`, `steps` and `tool_calls`. Tables are immutable: every operator returns a new
+table, and nothing runs until you call `.collect()`, `.to_pandas()` or `.events()`.
+
+Every row carries a **hierarchical key**, such as `task > trial > step`. A row built from other
+rows inherits their key, so a per-trial summary is keyed by its trial and a per-task summary by
+its task. That's what lets you drill down from any result to the rows behind it.
+
+## Signatures
+
+LM operators take a one-line [DSPy](https://dspy.ai) signature:
+
+```python
+"step -> what_happened, is_mistake: bool"
+```
+
+Inputs bind to columns by name, and outputs become new columns. An input named after the row's
+level (`step` on a steps table) gets the whole row: its message, reasoning, tool calls and
+output. Add `instructions="..."` to say what you want, and pass a `dspy.Signature` class for
+anything a string can't express.
+
+## Operators
+
+Operators that call an LLM start with `lm_`.
+
+| Operator | Rows in → out | What it does |
+|---|---|---|
+| `filter`, `map` | 1 → 0–1, 1 → 1 | Plain Python, no LLM. Cheap pre-filtering. |
+| `lm_map` | 1 → 1 | Adds the signature's outputs as columns. |
+| `lm_filter` | 1 → 0–1 | Keeps rows where the single bool output is true. |
+| `lm_extract` | 1 → N | One row per item of a list output, one level deeper. |
+| `join` | 1 → 0–1 | Adds columns from another table, matched `on` a key level or column. |
+| `group_by(...).reduce` | N → 1 | Plain Python reduce per group. |
+| `group_by(...).lm_reduce` | N → 1 | One LLM call over a group's rows. |
+| `group_by(...).lm_fold` | N → 1, running | Carries state through a group's rows, one call per row, in key order. |
+
+`group_by` takes key levels (`"trial"`) or any other column (`"model"`). Inside a reduce, an
+input naming a child column gets that column's values for every row in the group, and an input
+naming a group key, or a column with one value per group (like a trial's `reward`), gets the
+single value:
+
+```python
+per_task = per_trial.group_by("task").lm_reduce(
+    "task, summary, failure_mode -> common_failures: list[str]")
+# task: one value; summary and failure_mode: one entry per trial
+```
+
+In `lm_fold`, fields on both sides of the arrow are state: `"progress, step -> progress, stuck: bool"`
+reads the previous `progress` and the newest step, and writes the new `progress`.
+
+## Batch is a finished stream
+
+Sources emit events: a row arrived, a group closed (a trace finished), and with
+`emit="update"`, a provisional result changed. A stored source emits every row and then every
+close; a live one emits them as they happen. The engine can't tell the difference, so the same
+pipeline runs on both.
+
+- `.collect()` returns final rows.
+- `.events()` streams every output event, provisional rows included.
+- `emit="update"` (or `tp.every(n)`) on `lm_reduce` and `lm_fold` emits results before a group
+  closes. In batch it changes nothing, and a reduce's final row always comes from a full reduce
+  at close, so it matches the batch result.
+
+## Lineage and reruns
+
+`collect(lineage=True)` records what each row was built from, and `row.inputs()` walks back
+down:
+
+```python
+top = per_task.collect(lineage=True)[0]
+top.inputs()                  # the per-trial rows behind it
+top.inputs()[0].inputs()      # ...down to a run's steps
+```
+
+`table.rerun(edit=...)` returns the table as if some rows upstream had been different, either
+new values (`{("trial", "t1"): {"reward": 1.0}}`) or another row (`{("trial", "t1"): ("trial", "t2")}`).
+LM calls whose inputs didn't change come from DSPy's cache, so only the work that depends on the
+edit pays. `tp.last_run()` shows calls and cost.
+
+## Next steps
+
+<CardGroup cols={2}>
+  <Card title="Sources" icon="database" href="/sources">
+    Read Harbor jobs, coding sessions and OpenTelemetry.
+  </Card>
+  <Card title="Watch runs live" icon="radio" href="/streaming">
+    Run the same pipelines on a live stream.
+  </Card>
+</CardGroup>

@@ -15,15 +15,38 @@
     "groups": [
       {
         "group": "Get started",
-        "pages": ["index", "quickstart"]
+        "pages": ["index", "quickstart", "coding-agents", "use-cases"]
+      },
+      {
+        "group": "Concepts",
+        "pages": ["concepts"]
       },
       {
         "group": "Guides",
-        "pages": ["sources", "streaming", "models", "pipelines", "telemetry"]
+        "pages": ["sources", "streaming", "models", "optimize"]
+      },
+      {
+        "group": "Cookbooks",
+        "pages": [
+          "pipelines",
+          "cookbooks/failure-modes",
+          "cookbooks/frustration",
+          "cookbooks/stuck-detection"
+        ]
+      },
+      {
+        "group": "More",
+        "pages": ["telemetry"]
       }
     ]
   },
   "navbar": {
+    "links": [
+      {
+        "label": "tracepress.ai",
+        "href": "https://tracepress.ai"
+      }
+    ],
     "primary": {
       "type": "github",
       "href": "https://github.com/Ziems/tracepress"

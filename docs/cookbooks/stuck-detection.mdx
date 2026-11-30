@@ -1,0 +1,62 @@
+---
+title: Is my agent stuck right now?
+description: "Keep a running note per trace over OpenTelemetry and flag loops."
+---
+
+This recipe receives traces live from any OTLP exporter and keeps a running progress note per
+trace with `lm_fold`, flagging agents that loop or make no headway. It's
+[examples/live_monitor.py](https://github.com/Ziems/tracepress/blob/main/examples/live_monitor.py)
+pointed at a live source.
+
+```python
+import asyncio
+import tracepress as tp
+
+tp.configure(lm="openrouter:openai/gpt-6-luna")
+live = tp.watch.otlp(port=4318)          # point your exporter at http://localhost:4318/v1/traces
+
+monitor = live.table("steps").group_by("trace").lm_fold(
+    "progress, source, message, reasoning, tool_calls: list[dict], observation -> progress, stuck: bool, concern",
+    instructions="You are monitoring a coding agent live. `previous_progress` is your running note "
+                 "on what it has done so far. Update it with the newest step. Set `stuck` if the agent "
+                 "seems to be looping or making no headway, and give a short `concern` (or 'none').",
+    emit="update")
+
+async def watch():
+    async for event in monitor.events():
+        if isinstance(event, tp.Closed):
+            continue
+        if event.row.stuck:
+            print(event.row.trace, event.row.concern)
+
+asyncio.run(watch())
+```
+
+Steps stream in as their spans complete. Fields on both sides of the arrow (`progress`) are
+the fold's state, and `emit="update"` emits it after every step instead of only when the trace
+ends.
+
+## Try it without a live system
+
+`tp.replay` plays stored runs back as a stream. Harbor steps are keyed by `trial` rather than
+`trace`, so group by that:
+
+```python
+live = tp.replay(tp.read.harbor("jobs/my-job"), speed=30)   # 30x real time
+monitor = live.table("steps").group_by("trial").lm_fold(...)
+```
+
+```bash
+uv run python examples/live_monitor.py example_harbor_jobs/trials --tasks wal-recovery-ordering --limit 2 --speed 30
+```
+
+## Next steps
+
+<CardGroup cols={2}>
+  <Card title="Watch runs live" icon="radio" href="/streaming">
+    Keep the monitor running on a server and alert from another process.
+  </Card>
+  <Card title="Sources" icon="database" href="/sources">
+    Which OpenTelemetry conventions become steps.
+  </Card>
+</CardGroup>
