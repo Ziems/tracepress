@@ -17,20 +17,21 @@ tokens and $0.50 per million output tokens) and works well for trace analysis.
 
 ## Model strings
 
-Model strings have the form `provider:model`.
+Use a gateway prefix (`openrouter:`, `portkey:`, `typesafe:`), or name a provider directly.
 
 | String | Goes to | Needs |
 |---|---|---|
 | `openrouter:openai/gpt-6-luna` | OpenRouter | `OPENROUTER_API_KEY` |
 | `portkey:openai-prod/gpt-5` | Portkey's gateway, model `@openai-prod/gpt-5` from your Model Catalog | `PORTKEY_API_KEY` |
 | `typesafe:jev-latest` | TypeSafe's Jev, recommended for classification-only stages (see [Jev](#jev)) | `TYPESAFE_API_KEY` |
-| `anthropic/claude-opus-5` (no `provider:`) | DSPy, as is | that provider's usual key |
+| `anthropic/claude-opus-5` | Anthropic directly | `ANTHROPIC_API_KEY` |
+| `openai/gpt-5` | OpenAI directly | `OPENAI_API_KEY` |
 
 - **Portkey:** the part before the `/` is your Model Catalog provider slug. Writing
   `portkey:@openai-prod/gpt-5` means the same thing. Set `PORTKEY_BASE_URL` to use a
   self-hosted gateway.
 - **Colons in model names:** a colon after a `/` is part of the model name, so strings like
-  `ollama_chat/llama3:8b` pass straight through to DSPy.
+  `ollama_chat/llama3:8b` work as written.
 - **Other setups:** pass a `dspy.LM` object directly.
 
 Keys are read from the environment, or from a `.env` file in the working directory.
