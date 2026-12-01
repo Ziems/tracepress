@@ -46,8 +46,30 @@ columns. `step` is the whole step (its message, reasoning, tool calls and output
 pipeline is in
 [examples/failure_modes.py](https://github.com/Ziems/tracepress/blob/main/examples/failure_modes.py).
 
-After printing out the outputs, we get, for one task from a run of Claude Code on Terminal-Bench
-where two of five attempts passed:
+Run it with `per_task.to_pandas()`. On six tasks from a run of Claude Code on Terminal-Bench, five
+attempts each, you get one row per task (text shortened here):
+
+| task | failed_runs | common_failures |
+|---|---|---|
+| `embedding-drift-monitor` | 1 | The agent was supposed to preserve the expected pairwise cosine results while fixing drift… |
+| `freecad-spring-clip` | 4 | The agent was supposed to produce base and edited parametric spring-clip models that satisfied… (+1 more) |
+| `gsea-proteomics` | 2 | The agent was supposed to report the correct positively associated groups and nominal p-values… (+1 more) |
+| `mvcc-lsm-compaction` | 4 | Flush compaction was supposed to preserve versions needed for visibility while still pruning… (+1 more) |
+| `photonic-waveguide-routing` | 4 | The agent was supposed to produce routes that met the optimality threshold, but it submitted… (+3 more) |
+| `wal-recovery-ordering` | 3 | The agent was supposed to acknowledge a higher-LSN commit only after every earlier LSN in the… |
+
+## Drill down into the results
+
+Print one task's failures, and what the passing runs did differently:
+
+```python
+for row in per_task.collect():
+    if row.task.endswith("wal-recovery-ordering"):
+        print("■ wal-recovery-ordering")
+        for failure in row.common_failures:
+            print(f"    ✗ {failure}")
+        print(f"    ✓ {row.what_passing_runs_did_differently}")
+```
 
 ```text
 ■ wal-recovery-ordering
@@ -60,52 +82,8 @@ where two of five attempts passed:
       concurrency checks also passed.
 ```
 
-## Drill down to the runs
-
-Every row keeps track of the rows it was built from. Collect with `lineage=True`, then call
-`.inputs()` to go from a task to its runs:
-
-```python
-tasks = per_task.collect(lineage=True)
-wal = next(t for t in tasks if t.task.endswith("wal-recovery-ordering"))
-
-for run in wal.inputs():
-    print(run.trial, run.reward, run.failure_mode[:60])
-```
-
-```text
-wal-recovery-ordering__0ab86ed2 0.0 Higher-LSN commits did not reliably wait for the global dura
-wal-recovery-ordering__4383f057 0.0 Higher-LSN commits did not reliably wait for the global cont
-wal-recovery-ordering__8c5b6a8d 1.0 none
-wal-recovery-ordering__b8d1f8db 0.0 The implementation does not correctly enforce a global conti
-wal-recovery-ordering__fef4ab6e 1.0 none
-```
-
-And from a run to the steps the model flagged as mistakes:
-
-```python
-run = wal.inputs()[3]                     # wal-recovery-ordering__b8d1f8db
-for step in run.inputs():
-    if step.is_mistake:
-        print(step.step, step.what_happened)
-```
-
-```text
-4 The agent rewrote `_stage_a.py` to normalize segment IDs, entries, and durable counts, but the
-  rewrite defaults a missing durable count to zero and drops other segment fields the old code
-  preserved; this was a mistake.
-5 The agent rewrote `_walk` to sort segments by ID and `_gather` to collect valid-LSN entries
-  tagged with their segment ID, but it stopped limiting gathered entries to each segment's
-  durable prefix.
-10 The agent changed `SegmentManager.snapshot()` to return deep-copied segments but also removed
-  the `active_segment_id` and `max_entries_per_segment` fields, which may break callers that
-  rely on them.
-11 The agent updated `mark_durable` to track durable LSNs and advance the durable prefix, but the
-  shown class does not initialize `_durable_lsns`.
-...
-```
-
-Results come back as plain rows, or as pandas with `.to_pandas()`.
+Reruns come from the cache, so changing one prompt and running again only pays for the calls
+that changed.
 
 ## Next steps
 
