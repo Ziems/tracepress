@@ -23,7 +23,7 @@ Use a gateway prefix (`openrouter:`, `portkey:`, `typesafe:`), or name a provide
 |---|---|---|
 | `openrouter:openai/gpt-6-luna` | OpenRouter | `OPENROUTER_API_KEY` |
 | `portkey:openai-prod/gpt-5` | Portkey's gateway, model `@openai-prod/gpt-5` from your Model Catalog | `PORTKEY_API_KEY` |
-| `typesafe:jev-latest` | TypeSafe's Jev, recommended for classification-only stages (see [Jev](#jev)) | `TYPESAFE_API_KEY` |
+| `typesafe:jev-latest` | TypeSafe's Jev, for decision-only stages (see [Jev](#jev)) | `TYPESAFE_API_KEY` |
 | `anthropic/claude-opus-5` | Anthropic directly | `ANTHROPIC_API_KEY` |
 | `openai/gpt-5` | OpenAI directly | `OPENAI_API_KEY` |
 
@@ -32,20 +32,18 @@ Use a gateway prefix (`openrouter:`, `portkey:`, `typesafe:`), or name a provide
   self-hosted gateway.
 - **Colons in model names:** a colon after a `/` is part of the model name, so strings like
   `ollama_chat/llama3:8b` work as written.
-- **Other setups:** pass a `dspy.LM` object directly. See the
-  [DSPy docs](https://dspy.ai/learn/programming/language_models/) for more details.
+- **Options:** wrap a model string in `tp.LM` to set options such as temperature or an endpoint,
+  e.g. `tp.LM("openrouter:openai/gpt-6-luna", temperature=0.0)`. It takes the same options as
+  [`dspy.LM`](https://dspy.ai/learn/programming/language_models/).
 
 Keys are read from the environment, or from a `.env` file in the working directory.
 
 ## Jev
 
-**Use Jev for any stage where a decision is enough:** flagging steps, picking a category,
-scoring severity, filtering rows. Jev, TypeSafe's System One model, doesn't write text. It
-answers yes/no (`Noul`), one of fixed options (`Choice`) or a `Score`, with probabilities, for
-about $0.042 per million input tokens.
-
-Give it a signature whose outputs are all decisions, each with a `desc` that Jev reads as the
-question:
+Jev, TypeSafe's System One model, can be a cheaper option for stages that only make decisions,
+such as flagging steps or picking a category. It doesn't write text: it answers yes/no
+(`Noul`) or picks among fixed options (`Choice`), with probabilities. Each output needs a `desc`,
+which Jev reads as the question:
 
 ```python
 from typing import Annotated, Literal
@@ -64,21 +62,16 @@ class Triage(dspy.Signature):
 judged = steps.lm_map(Triage, lm="typesafe:jev-latest")
 ```
 
-Stages that write text need a generative model, so mix them per operator: a generative
-`lm_map` writes notes, then a Jev stage decides from them.
-
 ## Local models
 
 Any locally hosted model works, so your traces never leave your machine.
 
 - **Ollama:** use `ollama_chat/<model>`, e.g. `tp.configure(lm="ollama_chat/llama3.1")`. It talks to
   Ollama on `localhost:11434` by default.
-- **vLLM, llama.cpp, LM Studio, or any other OpenAI-compatible server:** pass a `dspy.LM` pointed at it:
+- **vLLM, llama.cpp, LM Studio, or any other OpenAI-compatible server:** point a `tp.LM` at it:
 
   ```python
-  import dspy
-
-  tp.configure(lm=dspy.LM("openai/my-model", api_base="http://localhost:8000/v1", api_key="local"))
+  tp.configure(lm=tp.LM("openai/my-model", api_base="http://localhost:8000/v1", api_key="local"))
   ```
 
 Local models have no price, so their calls show up as `unpriced_calls` in `tp.last_run()`. Add a

@@ -15,13 +15,24 @@ Sets global defaults. Unknown names raise `TypeError`.
 
 | Setting | Default | |
 |---|---|---|
-| `lm` | none | Model for every LM operator: a model string or a `dspy.LM`. See [Choose a model](/models). |
+| `lm` | none | Model for every LM operator: a model string or a `tp.LM`. See [Choose a model](/models). |
 | `max_concurrency` | `128` | LM calls in flight at once. |
 | `request_timeout` | `30.0` | Seconds before a per-row or fold-step call is abandoned and retried. |
 | `reduce_timeout` | `120.0` | The same, for full reduce and merge calls. |
 | `timeout_retries` | `2` | Retries after a timeout. |
 | `reduce_chunk_chars` | `120_000` | Prompt size above which a reduce is split into a tree of calls. |
 | `prices` | built-in | `{model: (input, output)}` in USD per million tokens, added to the known prices. |
+
+### `tp.LM(model, **options)`
+
+A model built from the same strings as `lm=`, with options passed along to the provider, such as
+`temperature`, `max_tokens`, `api_base` or `api_key`. Options you pass win over a gateway's own.
+Use it anywhere a model string goes.
+
+```python
+tp.LM("openrouter:openai/gpt-6-luna", temperature=0.0)
+tp.LM("openai/my-model", api_base="http://localhost:8000/v1", api_key="local")
+```
 
 ### `tp.last_run()`
 
