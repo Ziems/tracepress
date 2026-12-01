@@ -46,17 +46,8 @@ columns. `step` is the whole step (its message, reasoning, tool calls and output
 pipeline is in
 [examples/failure_modes.py](https://github.com/Ziems/tracepress/blob/main/examples/failure_modes.py).
 
-Collect the per-task rows and print them:
-
-```python
-for row in per_task.collect():
-    print(f"■ {row.task.split('/')[-1]}")
-    for failure in row.common_failures:
-        print(f"    ✗ {failure}")
-    print(f"    ✓ {row.what_passing_runs_did_differently}")
-```
-
-One task from a run of Claude Code on Terminal-Bench, where one of five attempts passed:
+After printing out the outputs, we get, for one task from a run of Claude Code on Terminal-Bench
+where one of five attempts passed:
 
 ```text
 ■ mvcc-lsm-compaction
