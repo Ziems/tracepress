@@ -1,0 +1,130 @@
+---
+title: Quickstart
+description: "Install TracePress and find out why your runs failed."
+---
+
+## Install
+
+```bash
+uv add tracepress        # or: pip install tracepress
+```
+
+## Pick a model
+
+```python
+import os
+import tracepress as tp
+
+os.environ["OPENROUTER_API_KEY"] = "sk-or-..."
+tp.configure(lm="openrouter:openai/gpt-6-luna")
+```
+
+See [Choose a model](/models) for other providers and local models.
+
+## Why did these runs fail?
+
+Summarize every step, then roll the summaries up per trial and per task:
+
+```python
+src = tp.read.harbor("jobs/my-job")
+# failed_tests and failed_runs are small reduces: see examples/failure_modes.py
+
+notes = src.steps.lm_map("step -> what_happened, is_mistake: bool", instructions="Summarize this step ...")
+
+per_trial = notes.join(src.trials, on="trial").join(failed_tests, on="trial").group_by("trial").lm_reduce(
+    "instruction, reward, failed_tests, what_happened, is_mistake -> summary, failure_mode",
+    instructions="Explain the failure using the failed tests ...")
+
+per_task = per_trial.join(failed_runs, on="task").group_by("task").lm_reduce(
+    "task, failed_runs, summary, failure_mode, reward -> common_failures: list[str], what_passing_runs_did_differently",
+    instructions="Say what the agent was supposed to do and what it did ...")
+```
+
+Signatures are one-line strings: inputs bind to columns by name, and outputs become new
+columns. `step` is the whole step (its message, reasoning, tool calls and output). The full
+pipeline is in
+[examples/failure_modes.py](https://github.com/Ziems/tracepress/blob/main/examples/failure_modes.py).
+
+Run it with `per_task.to_pandas()`. On six tasks from a run of Claude Code on Terminal-Bench, five
+attempts each, you get one row per task (text shortened here):
+
+| task | failed_runs | common_failures |
+|---|---|---|
+| `embedding-drift-monitor` | 1 | The agent was supposed to preserve the expected pairwise cosine results while fixing drift… |
+| `freecad-spring-clip` | 4 | The agent was supposed to produce base and edited parametric spring-clip models that satisfied… (+1 more) |
+| `gsea-proteomics` | 2 | The agent was supposed to report the correct positively associated groups and nominal p-values… (+1 more) |
+| `mvcc-lsm-compaction` | 4 | Flush compaction was supposed to preserve versions needed for visibility while still pruning… (+1 more) |
+| `photonic-waveguide-routing` | 4 | The agent was supposed to produce routes that met the optimality threshold, but it submitted… (+3 more) |
+| `wal-recovery-ordering` | 3 | The agent was supposed to acknowledge a higher-LSN commit only after every earlier LSN in the… |
+
+## Drill down into the results
+
+Print one task's failures, and what the passing runs did differently:
+
+```python
+for row in per_task.collect():
+    if row.task.endswith("wal-recovery-ordering"):
+        print("■ wal-recovery-ordering")
+        for failure in row.common_failures:
+            print(f"    ✗ {failure}")
+        print(f"    ✓ {row.what_passing_runs_did_differently}")
+```
+
+```text
+■ wal-recovery-ordering
+    ✗ The agent was supposed to acknowledge a higher-LSN commit only after every earlier LSN in
+      the global durable prefix was durable, and to hold durable suffix entries behind any missing
+      prefix entry. Instead, higher-LSN commits or suffix entries could be acknowledged or advance
+      before the gap closed, failing both prefix-ordering tests (3 of 3 failed runs).
+    ✓ The passing runs correctly handled global contiguous durable-prefix ordering, so higher-LSN
+      commits and durable suffix entries waited for missing earlier LSNs. Their recovery and
+      concurrency checks also passed.
+```
+
+To see the steps behind a result, collect with `lineage=True`. `.inputs()` then goes from a task to
+its runs, and from a run to its steps:
+
+```python
+tasks = per_task.collect(lineage=True)
+wal = next(t for t in tasks if t.task.endswith("wal-recovery-ordering"))
+
+run = wal.inputs()[3]                     # one failed run: wal-recovery-ordering__b8d1f8db
+for step in run.inputs():
+    if step.is_mistake:
+        print(step.step, step.what_happened)
+```
+
+```text
+4 The agent rewrote `_stage_a.py` to normalize segment IDs, entries, and durable counts, but the
+  rewrite defaults a missing durable count to zero and drops other segment fields the old code
+  preserved; this was a mistake.
+5 The agent rewrote `_walk` to sort segments by ID and `_gather` to collect valid-LSN entries
+  tagged with their segment ID, but it stopped limiting gathered entries to each segment's
+  durable prefix.
+10 The agent changed `SegmentManager.snapshot()` to return deep-copied segments but also removed
+  the `active_segment_id` and `max_entries_per_segment` fields, which may break callers that
+  rely on them.
+11 The agent updated `mark_durable` to track durable LSNs and advance the durable prefix, but the
+  shown class does not initialize `_durable_lsns`.
+...
+```
+
+Reruns come from the cache, so changing one prompt and running again only pays for the calls
+that changed.
+
+## Next steps
+
+<CardGroup cols={2}>
+  <Card title="Concepts" icon="diagram-project" href="/concepts">
+    Tables, signatures, operators and lineage.
+  </Card>
+  <Card title="Load traces" icon="database" href="/cookbooks/sources">
+    Harbor jobs, Claude Code and Codex sessions, OpenTelemetry.
+  </Card>
+  <Card title="Optimization" icon="sliders" href="/cookbooks/optimize">
+    Improve a step against your labels with GEPA.
+  </Card>
+  <Card title="Why did my runs fail?" icon="bug" href="/cookbooks/failure-modes">
+    The full failure-modes recipe.
+  </Card>
+</CardGroup>

@@ -1,4 +1,6 @@
-# Telemetry
+---
+title: "Telemetry"
+---
 
 TracePress sends anonymous usage events to PostHog. They help us see which models, operators,
 pipelines and features people use. The first time it sends, it prints a
@@ -55,3 +57,8 @@ It's also off in CI and under pytest.
 
 To see exactly what would be sent, without sending anything, set
 `TRACEPRESS_TELEMETRY=debug`.
+
+## Next steps
+
+- [Quickstart](/quickstart): run your first pipeline.
+- [Models](/models): see what runs cost with `tp.last_run()`.

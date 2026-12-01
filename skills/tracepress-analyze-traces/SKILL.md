@@ -71,7 +71,7 @@ For live or streamed traces, use the `tracepress-stream-traces` skill instead.
   ```
 
   Keys are loaded from `.env` in the working directory. Override the model per operator with
-  `lm=`, or set `TRACEPRESS_LM`.
+  `lm=`.
 
 ## Steps
 

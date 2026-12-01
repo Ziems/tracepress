@@ -1,0 +1,58 @@
+{
+  "$schema": "https://mintlify.com/docs.json",
+  "theme": "mint",
+  "name": "TracePress",
+  "colors": {
+    "primary": "#E0661A",
+    "light": "#F28C28",
+    "dark": "#C2410C"
+  },
+  "logo": {
+    "light": "/logo/light.svg",
+    "dark": "/logo/dark.svg"
+  },
+  "navigation": {
+    "groups": [
+      {
+        "group": "Get started",
+        "pages": [
+          "index",
+          "quickstart",
+          "concepts",
+          "coding-agents"
+        ]
+      },
+      {
+        "group": "Cookbooks",
+        "pages": [
+          "cookbooks/sources",
+          "models",
+          "cookbooks/failure-modes",
+          "pipelines",
+          "cookbooks/frustration",
+          "cookbooks/live",
+          "cookbooks/optimize"
+        ]
+      },
+      {
+        "group": "Reference",
+        "pages": [
+          "reference/python",
+          "reference/cli"
+        ]
+      }
+    ]
+  },
+  "navbar": {
+    "links": [
+      {
+        "label": "tracepress.ai",
+        "href": "https://tracepress.ai"
+      }
+    ],
+    "primary": {
+      "type": "github",
+      "href": "https://github.com/Ziems/tracepress"
+    }
+  }
+}

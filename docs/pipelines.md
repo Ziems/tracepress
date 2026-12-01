@@ -1,4 +1,6 @@
-# Built-in pipelines
+---
+title: "Built-in pipelines"
+---
 
 ## Harbor: Terminal-Bench failure taxonomies
 
@@ -72,5 +74,10 @@ The repository has a script that runs both taxonomies and prints the rates:
 uv run python examples/harbor_taxonomy.py example_harbor_jobs/trials --tasks wal-recovery-ordering
 ```
 
-Section 6 of [the notebook](../examples/explore_results.ipynb) shows the same results as
+Section 6 of [the notebook](https://github.com/Ziems/tracepress/blob/main/examples/explore_results.ipynb) shows the same results as
 tables.
+
+## Next steps
+
+- [Why did my runs fail?](/cookbooks/failure-modes): free-form failure modes instead of a fixed taxonomy.
+- [Load traces](/cookbooks/sources): reading Harbor jobs and ATIF trajectories.

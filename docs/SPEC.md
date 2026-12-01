@@ -239,8 +239,8 @@ Measured on GPT-6 Luna via OpenRouter, uncached, about 950 calls:
 
 Decisions made while building:
 
-- **No default LM:** the user always picks one with `tp.configure(lm=...)`, a per-operator
-  `lm=`, or `TRACEPRESS_LM`, and a run without one fails before any call. Model strings are
+- **No default LM:** the user always picks one with `tp.configure(lm=...)` or a per-operator
+  `lm=`, and a run without one fails before any call. Model strings are
   `provider:model` (`openrouter:openai/gpt-6-luna`, the suggested one,
   `portkey:<provider slug>/<model>`, or `typesafe:jev-latest` for decision-only stages). A string without a provider prefix is passed to
   `dspy.LM` as is. Keys are read from the environment or `.env`.

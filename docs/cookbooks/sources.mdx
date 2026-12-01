@@ -1,0 +1,47 @@
+---
+title: Load traces
+description: "Read traces from Harbor, Claude Code, Codex and OpenTelemetry."
+---
+
+## Harbor
+
+```python
+src = tp.read.harbor("jobs/my-job")
+src.steps     # one row per agent step
+src.trials    # one row per trial, with reward and instruction
+```
+
+ATIF trajectory files are supported too. To make a job to try things on, run for example
+`harbor run -d terminal-bench-sample@2.0 -a claude-code -m anthropic/claude-opus-5-5`.
+
+## Your own coding sessions
+
+Claude Code and Codex keep every session on disk, so you can ask questions of your own work
+(see [When am I frustrated with my agent?](/cookbooks/frustration)).
+Steps use the same columns as Harbor's, so the same pipelines work:
+
+```python
+src = tp.read.claude_code(project="my-repo", limit=50)    # or tp.read.codex()
+src.sessions  # one row per session
+src.steps     # one row per step, keyed project > session > step
+```
+
+## OpenTelemetry
+
+`tp.read.otel(path)` reads OTLP JSON files, and `tp.watch.otlp()` receives traces live from any
+OTLP exporter. Spans following the GenAI conventions, OpenInference or OpenLLMetry (OpenAI
+Agents SDK, LangChain, LlamaIndex, Pydantic AI, Vercel AI SDK, …) become agent steps. The raw
+span tree is there too, as the `spans` table.
+
+Need another format? The `tracepress-add-adapter` skill walks a coding agent through adding one.
+
+## Next steps
+
+<CardGroup cols={2}>
+  <Card title="Choose a model" icon="microchip" href="/models">
+    Pick the model your pipelines call.
+  </Card>
+  <Card title="Live pipelines" icon="radio" href="/cookbooks/live">
+    Receive OpenTelemetry traces as they arrive.
+  </Card>
+</CardGroup>
