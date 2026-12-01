@@ -27,8 +27,6 @@ classification-only stages.
 Summarize every step, then roll the summaries up per trial and per task:
 
 ```python
-import dspy
-
 src = tp.read.harbor("jobs/my-job")
 # failed_tests and failed_runs are small reduces: see examples/failure_modes.py
 
@@ -40,11 +38,10 @@ per_trial = notes.join(src.trials, on="trial").join(failed_tests, on="trial").gr
 
 per_task = per_trial.join(failed_runs, on="task").group_by("task").lm_reduce(
     "task, failed_runs, summary, failure_mode, reward -> common_failures: list[str], what_passing_runs_did_differently",
-    instructions="Say what the agent was supposed to do and what it did ...",
-    module=dspy.ChainOfThought)
+    instructions="Say what the agent was supposed to do and what it did ...")
 ```
 
-Signatures are one-line DSPy strings: inputs bind to columns by name, and outputs become new
+Signatures are one-line strings: inputs bind to columns by name, and outputs become new
 columns. `step` is the whole step (its message, reasoning, tool calls and output). The full
 pipeline is in
 [examples/failure_modes.py](https://github.com/Ziems/tracepress/blob/main/examples/failure_modes.py).

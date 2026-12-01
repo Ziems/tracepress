@@ -39,19 +39,13 @@ Keys are read from the environment, or from a `.env` file in the working directo
 
 ## Jev
 
-**Jev is the recommended model for any stage where classification alone is enough:** flagging
-steps, picking an agent or an error category, scoring severity, filtering rows. Use a generative
-model only for stages that must write text.
+**Use Jev for any stage where a decision is enough:** flagging steps, picking a category,
+scoring severity, filtering rows. Jev, TypeSafe's System One model, doesn't write text. It
+answers yes/no (`Noul`), one of fixed options (`Choice`) or a `Score`, with probabilities, for
+about $0.042 per million input tokens.
 
-Jev, TypeSafe's System One model, doesn't generate text. It answers decision outputs (a `Noul`
-yes/no, a `Choice` among fixed options, or a `Score`) with probabilities. That makes it much
-cheaper (about $0.042 per million input tokens) and faster than a generative model, with no
-output to parse. On the Who&When Pro failure-attribution benchmark, one Jev call per trace
-matched a GPT-6-luna judge's accuracy for about a third of the cost ($0.34 vs. $1.06 per 1,000
-traces) in about 7 seconds per 1,000 traces instead of 3.5 minutes.
-
-DSPy supports Jev natively, so there's nothing extra to install. Use it in any operator whose
-signature's outputs are all decisions:
+Give it a signature whose outputs are all decisions, each with a `desc` that Jev reads as the
+question:
 
 ```python
 from typing import Annotated, Literal
@@ -61,31 +55,25 @@ from dspy.experimental import Choice, Noul
 
 
 class Triage(dspy.Signature):
-    """Judge one step of an agent's trace."""
-
     step_text: str = dspy.InputField()
     failed: Noul = dspy.OutputField(desc="Did this step fail?")
     kind: Annotated[Literal["tool", "reasoning", "planning"], Choice] = dspy.OutputField(
-        desc="What kind of mistake it is, if any"
-    )
+        desc="What kind of mistake it is, if any")
 
 
 judged = steps.lm_map(Triage, lm="typesafe:jev-latest")
 ```
 
-Every decision output needs a `desc`; Jev reads it as the question. Text outputs (`str`) need a
-generative model, so pipelines that need both mix them per operator: a generative `lm_map` that
-writes notes, then a Jev stage that decides from them, or the other way around. If a stage asks
-for a free-text `reason` only to justify its label, consider dropping it and running the stage
-on Jev; Jev's probabilities say how sure it is.
+Stages that write text need a generative model, so mix them per operator: a generative
+`lm_map` writes notes, then a Jev stage decides from them.
 
 ## Local models
 
 Any locally hosted model works, so your traces never leave your machine.
 
-- **Ollama:** use its DSPy model string, e.g. `tp.configure(lm="ollama_chat/llama3.1")`. It talks to
+- **Ollama:** use `ollama_chat/<model>`, e.g. `tp.configure(lm="ollama_chat/llama3.1")`. It talks to
   Ollama on `localhost:11434` by default.
-- **vLLM, llama.cpp, LM Studio, or any other OpenAI-compatible server:** point a `dspy.LM` at it:
+- **vLLM, llama.cpp, LM Studio, or any other OpenAI-compatible server:** pass a `dspy.LM` pointed at it:
 
   ```python
   import dspy
@@ -98,7 +86,7 @@ price with `tp.configure(prices=...)` if you want a cost estimate.
 
 ## Cost and caching
 
-Every call goes through DSPy's disk cache, so rerunning a pipeline only pays for prompts that
+Every call is cached on disk, so rerunning a pipeline only pays for prompts that
 changed. After a run, `tp.last_run()` shows what it did:
 
 ```python
@@ -115,7 +103,7 @@ counted in `cached_prompt_tokens` and `cached_completion_tokens`: the tokens the
 per-call percentiles. `status` is `running`, `completed`, `failed` or `cancelled`, and `error`
 holds what ended a run that didn't complete. During a live run, `tp.last_run()` shows the totals so far.
 
-Cost is estimated from token counts. Prices come from the price table bundled with DSPy, plus
+Cost is estimated from token counts. Prices come from a bundled price table, plus
 built-in entries for the suggested model and Jev. When a provider reports a call's cost (OpenRouter
 does for models with no listed price), that's used instead. Add your own prices, in USD per
 million input and output tokens, keyed by the model name:
