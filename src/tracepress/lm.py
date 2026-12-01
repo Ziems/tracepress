@@ -106,20 +106,17 @@ def _require_env(name: str, spec: str) -> str:
     return value
 
 
-Route = tuple[str, dict[str, Any], tuple[str, str]]  # (DSPy model string, LM options, (gateway, model) label)
-
-
-def _openrouter(model: str, spec: str) -> Route:
+def _openrouter(model: str, spec: str) -> dspy.LM:
     _require_env("OPENROUTER_API_KEY", spec)
     # For models with no known price (e.g. ones newer than DSPy's price table), ask
     # OpenRouter to report each call's cost. Only for those: the flag changes the request,
     # so adding it to priced models would miss every response already cached for them.
     priced = call_cost(f"openrouter/{model}", 1, 1)
     kwargs: dict[str, Any] = {} if priced else {"extra_body": {"usage": {"include": True}}}
-    return f"openrouter/{model}", kwargs, ("openrouter", model)
+    return _labeled(dspy.LM(f"openrouter/{model}", **kwargs), "openrouter", model)
 
 
-def _portkey(model: str, spec: str) -> Route:
+def _portkey(model: str, spec: str) -> dspy.LM:
     # Portkey's Model Catalog addresses models as `@<provider slug>/<model>`, sent to its
     # OpenAI-compatible gateway with the Portkey key. `portkey:openai-prod/gpt-5` and
     # `portkey:@openai-prod/gpt-5` are the same model.
@@ -127,53 +124,23 @@ def _portkey(model: str, spec: str) -> Route:
         raise ValueError(f"{spec!r}: Portkey models look like 'portkey:<provider slug>/<model>'")
     slug_model = model if model.startswith("@") else f"@{model}"
     key = _require_env("PORTKEY_API_KEY", spec)
-    kwargs = {
-        "api_base": os.environ.get("PORTKEY_BASE_URL", PORTKEY_BASE_URL),
-        "api_key": key,
-        "extra_headers": {"x-portkey-api-key": key},
-    }
-    return f"openai/{slug_model}", kwargs, ("portkey", slug_model.split("/", 1)[1])  # the slug can name an org
+    lm = dspy.LM(
+        f"openai/{slug_model}",
+        api_base=os.environ.get("PORTKEY_BASE_URL", PORTKEY_BASE_URL),
+        api_key=key,
+        extra_headers={"x-portkey-api-key": key},
+    )
+    return _labeled(lm, "portkey", slug_model.split("/", 1)[1])  # the slug can name an org
 
 
-def _typesafe(model: str, spec: str) -> Route:
+def _typesafe(model: str, spec: str) -> dspy.LM:
     # TypeSafe's System One models (Jev) answer decision outputs (Noul, Score, Choice) with
     # probabilities instead of generating text. DSPy routes `typesafe:` models natively.
     _require_env("TYPESAFE_API_KEY", spec)
-    return f"typesafe:{model}", {}, ("typesafe", model)
+    return _labeled(dspy.LM(f"typesafe:{model}"), "typesafe", model)
 
 
 PROVIDERS = {"openrouter": _openrouter, "portkey": _portkey, "typesafe": _typesafe}
-
-
-def _route(spec: str) -> Route:
-    prefix, sep, model = spec.partition(":")
-    if sep and "/" not in prefix:
-        if prefix not in PROVIDERS:
-            raise ValueError(
-                f"unknown LM provider {prefix!r} in {spec!r}; known: {', '.join(PROVIDERS)}. "
-                "Model strings without a 'provider:' prefix (e.g. 'anthropic/claude-opus-5') also work."
-            )
-        if not model:
-            raise ValueError(f"{spec!r} names no model")
-        return PROVIDERS[prefix](model, spec)
-    return spec, {}, ("litellm", spec)
-
-
-class LM(dspy.LM):
-    """A model, from the same strings as `tp.configure(lm=...)`, plus any options to pass along.
-
-    `tp.LM("openrouter:openai/gpt-6-luna", temperature=0.0)` sets options on a gateway model,
-    and `tp.LM("openai/my-model", api_base="http://localhost:8000/v1", api_key="local")`
-    points at any OpenAI-compatible server. Options you pass win over the gateway's own.
-    """
-
-    def __init__(self, model: str, **kwargs: Any):
-        _load_env()
-        name, defaults, label = _route(model)
-        super().__init__(name, **{**defaults, **kwargs})
-        if "api_base" in kwargs and label[0] == "litellm":
-            label = ("custom", name.rsplit("/", 1)[-1])  # a self-hosted endpoint: report no more than its model
-        vars(self)["_tp_label"] = label
 
 
 def make_lm(spec: str) -> dspy.LM:
@@ -181,9 +148,26 @@ def make_lm(spec: str) -> dspy.LM:
 
     `provider:model` routes through a known gateway: `openrouter:openai/gpt-6-luna`,
     `portkey:<provider slug>/<model>`, or `typesafe:jev-latest` (decision outputs only).
-    Anything else is passed through as is (`anthropic/claude-...`, `ollama_chat/llama3:8b`).
+    Anything else is a plain DSPy model string,
+    passed through as is (`anthropic/claude-...`, `ollama_chat/llama3:8b`).
     """
-    return LM(spec)
+    _load_env()
+    prefix, sep, model = spec.partition(":")
+    if sep and "/" not in prefix:
+        if prefix not in PROVIDERS:
+            raise ValueError(
+                f"unknown LM provider {prefix!r} in {spec!r}; known: {', '.join(PROVIDERS)}. "
+                "Plain DSPy model strings (no 'provider:') also work."
+            )
+        if not model:
+            raise ValueError(f"{spec!r} names no model")
+        return PROVIDERS[prefix](model, spec)
+    return _labeled(dspy.LM(spec), "litellm", spec)
+
+
+def _labeled(lm: dspy.LM, gateway: str, model: str) -> dspy.LM:
+    vars(lm)["_tp_label"] = (gateway, model)
+    return lm
 
 
 def _public_model(model: str) -> str:
@@ -195,7 +179,7 @@ def _public_model(model: str) -> str:
 def model_label(lm: dspy.BaseLM) -> tuple[str, str]:
     """(gateway, model) for reporting, with no slugs, endpoints or fine-tune ids.
 
-    LMs built by `tp.LM` (and so from model strings) carry their label. Any other dspy.LM is "custom", keeping its
+    LMs built by `make_lm` carry their label. Any other dspy.LM is "custom", keeping its
     model name only; other BaseLMs (fakes, wrappers) are reported as just "custom".
     """
     label = getattr(lm, "_tp_label", None)

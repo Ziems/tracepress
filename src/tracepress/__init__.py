@@ -2,7 +2,7 @@
 
 from . import pipelines, read, watch
 from .adapters import Adapter, from_pandas, from_rows, replay
-from .lm import LM, configure
+from .lm import configure
 from .plan import GroupedTable, Table, acollect, collect, every, rows_to_pandas
 from .rows import Closed, Row, RowAdded, RowUpdated
 from .schema import Schema
@@ -20,7 +20,6 @@ def last_run():
 
 
 __all__ = [
-    "LM",
     "Adapter",
     "Closed",
     "GroupedTable",
