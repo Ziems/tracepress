@@ -6,8 +6,8 @@ unless it fails), `optimize_completed` (one per `optimize()`; the runs
 it makes inside are not reported on their own), `server_started` and `pipeline_registered`.
 
 What is sent: library and Python versions, the OS name, run outcome and duration, call,
-cache, token and cost counts, which gateways and models were used (no Portkey slugs,
-endpoints or fine-tune ids), how many of each operator the plan has, the kinds of
+token counts (the tokens of responses DSPy's cache answered included), which gateways and models
+were used (no Portkey slugs, endpoints or fine-tune ids), how many of each operator the plan has, the kinds of
 sources, and which built-in pipelines ran. Nothing from the data, prompts, signatures,
 instructions, column names, paths or error messages is ever sent.
 
@@ -47,7 +47,7 @@ TIMEOUT = 2.0
 
 DOCS = "https://github.com/Ziems/tracepress/blob/main/docs/telemetry.md"
 NOTICE = (
-    "TracePress collects anonymous usage stats (versions, call/token/cost counts, model and "
+    "TracePress collects anonymous usage stats (versions, call and token counts, model and "
     "operator names; never your data, prompts or paths). Turn it off with TRACEPRESS_TELEMETRY=0. "
     f"Details: {DOCS}"
 )
@@ -228,10 +228,10 @@ def payload(
             "gateway": m.label[0],
             "model": m.label[1],
             "calls": m.calls,
-            "cached_calls": m.cached_calls,
             "prompt_tokens": m.prompt_tokens,
             "completion_tokens": m.completion_tokens,
-            "cost_usd": None if m.cost_usd is None else round(m.cost_usd, 6),
+            "cached_prompt_tokens": m.cached_prompt_tokens,
+            "cached_completion_tokens": m.cached_completion_tokens,
         }
         for m in sorted(stats.by_model.values(), key=lambda m: -m.calls)
     ]
@@ -242,14 +242,13 @@ def payload(
         "error_type": _error_type(error),
         "duration_s": round(stats.seconds, 3),
         "calls": stats.calls,
-        "cached_calls": stats.cached_calls,
         "errors": stats.errors,
         "fallbacks": stats.fallbacks,
         "timeouts": stats.timeouts,
         "prompt_tokens": stats.prompt_tokens,
         "completion_tokens": stats.completion_tokens,
-        "cost_usd": round(stats.cost_usd, 6),
-        "unpriced_calls": stats.unpriced_calls,
+        "cached_prompt_tokens": stats.cached_prompt_tokens,
+        "cached_completion_tokens": stats.cached_completion_tokens,
         "latency_p50": latency.get("p50"),
         "latency_p90": latency.get("p90"),
         "models": models,
@@ -299,7 +298,7 @@ def report_optimize(
     seconds: float,
     error: BaseException | None = None,
 ) -> None:
-    """One event for a whole `optimize()`: what was tuned and what it cost, never the prompts."""
+    """One event for a whole `optimize()`: what was tuned and how it went, never the prompts."""
 
     def properties() -> dict[str, Any]:
         out = {
@@ -320,7 +319,6 @@ def report_optimize(
                     "prompts_tried": result.tried,
                     "prompts_kept": result.candidates,
                     "lm_calls": result.lm_calls,
-                    "cost_usd": round(result.cost_usd, 6),
                     "val_before": round(result.val_before, 4),
                     "val_after": round(result.val_after, 4),
                 }

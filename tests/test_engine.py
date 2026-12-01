@@ -362,6 +362,6 @@ def test_usage_counts_every_request_a_call_makes():
             rows_table().lm_map("summary -> topic", lm=lm).collect()
             stats = tp.last_run()
             assert lm.calls > stats.calls == 6
-            assert stats.prompt_tokens == lm.calls and stats.cached_calls == 0
+            assert stats.prompt_tokens == lm.calls and stats.cached_prompt_tokens == 0
     finally:
         tp.configure(adapter=dspy.ChatAdapter(), fallback_adapters=[dspy.XMLAdapter()])

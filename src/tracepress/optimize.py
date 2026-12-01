@@ -109,7 +109,8 @@ class LabeledTask:
         out = runtime.run([self.spec.remake(source, instructions)._node], self.max_concurrency)[0]
         stats = runtime.last_run
         assert stats is not None
-        self.calls += stats.calls - stats.cached_calls
+        # Calls that sent a request: DSPy's disk cache answers the rest, and those report no tokens.
+        self.calls += sum(1 for _, prompt, completion, ok in stats.call_log if ok and (prompt or completion))
         self.cost += stats.cost_usd
         got = {self.key(r): r for r in out}
         return [self.score(got.get(self.label_key(self.labels[i])), self.labels[i]) for i in examples]

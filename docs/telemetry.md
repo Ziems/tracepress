@@ -1,7 +1,7 @@
 # Telemetry
 
 TracePress sends anonymous usage events to PostHog. They help us see which models, operators,
-pipelines and features people use, and what runs cost. The first time it sends, it prints a
+pipelines and features people use. The first time it sends, it prints a
 one-time notice.
 
 ## Events
@@ -19,7 +19,9 @@ one-time notice.
 - TracePress, DSPy and Python versions, and the OS name.
 - Whether the run succeeded. On failure, the exception class name is sent, but only for
   built-in, TracePress, DSPy or litellm exceptions. Anything else is sent as `"other"`.
-- Duration, and counts of LM calls, cache hits, errors, retries, tokens and estimated cost.
+- Duration, and counts of LM calls, errors, retries and tokens.
+  Token counts include the prompt and completion tokens of calls answered from DSPy's disk
+  cache (`cached_prompt_tokens`, `cached_completion_tokens`), overall and per model.
 - For each model, the gateway and the model name, e.g. `openrouter` + `openai/gpt-6-luna`.
   Portkey provider slugs, endpoints and fine-tune ids are stripped.
 - How many of each operator the plan has (`lm_map`, `filter`, `edit` for a `rerun`, …), the
@@ -27,7 +29,7 @@ one-time notice.
   the run recorded lineage.
 - For `optimize`: the optimizer, which kind of LM step was tuned, whether the metric is a
   column or a function, how many labels and held-out labels, the budget, how many prompts it
-  tried and kept, LM calls, cost, duration and the held-out score before and after. Never the
+  tried and kept, LM calls, duration and the held-out score before and after. Never the
   prompts.
 - For the server: whether it listens only on this machine, whether it uses a token, keeps a
   limited history or has a default model, and each registered pipeline's operator counts.
@@ -40,7 +42,7 @@ Person profiles and GeoIP lookups are turned off for every event.
 ## What is never sent
 
 Your data, prompts, signatures, instructions, column or task names, file paths, hostnames,
-API keys and error messages.
+API keys, error messages and costs.
 
 ## Turning it off
 
