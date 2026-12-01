@@ -124,5 +124,5 @@ Calls to models with no known price are counted as `unpriced_calls` instead of b
 
 ## Next steps
 
-- [Tune a prompt](/cookbooks/optimize): improve a step against your labels.
+- [Optimization](/cookbooks/optimize): improve a step against your labels.
 - [Live pipelines](/cookbooks/live): run a model on traces as they arrive.
