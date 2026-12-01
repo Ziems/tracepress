@@ -60,6 +60,18 @@ class Triage(dspy.Signature):
 
 
 judged = steps.lm_map(Triage, lm="typesafe:jev-latest")
+
+for row in judged.collect()[:3]:
+    print(row.step, row.failed.value, row.failed.probability, row.kind)
+```
+
+`failed` comes back with Jev's probability, and `kind` as the chosen option. For example (values
+made up to show the shape):
+
+```text
+1 False 0.03 planning
+2 False 0.11 tool
+3 True 0.87 tool
 ```
 
 ## Local models
