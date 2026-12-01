@@ -1,3 +1,4 @@
+import dspy
 import pytest
 
 import tracepress as tp
@@ -85,3 +86,35 @@ def test_plain_litellm_strings_pass_through():
 def test_unknown_provider_lists_known_ones():
     with pytest.raises(ValueError, match="openrouter, portkey"):
         lm_config.make_lm("portky:openai/gpt-5")
+
+
+def test_tp_lm_takes_model_strings_and_options(monkeypatch):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "or-test")
+    lm = tp.LM("openrouter:openai/gpt-6-luna", temperature=0.0)
+    assert isinstance(lm, dspy.LM) and lm.model == "openrouter/openai/gpt-6-luna"
+    assert lm.kwargs["temperature"] == 0.0
+    assert lm_config.model_label(lm) == ("openrouter", "openai/gpt-6-luna")
+
+
+def test_tp_lm_options_win_over_the_gateways(monkeypatch):
+    monkeypatch.setenv("PORTKEY_API_KEY", "pk-test")
+    lm = tp.LM("portkey:openai-prod/gpt-5", api_base="http://other/v1")
+    assert lm.kwargs["api_base"] == "http://other/v1" and lm.kwargs["api_key"] == "pk-test"
+
+
+def test_tp_lm_for_a_self_hosted_server_reports_only_the_model():
+    lm = tp.LM("openai/my-model", api_base="http://localhost:8000/v1", api_key="local")
+    assert lm.kwargs["api_base"] == "http://localhost:8000/v1"
+    assert lm_config.model_label(lm) == ("custom", "my-model")
+
+
+def test_tp_lm_routes_jev_as_a_decision_model(monkeypatch):
+    monkeypatch.setenv("TYPESAFE_API_KEY", "ts-test")
+    assert tp.LM("typesafe:jev-latest").supports_decision_requests
+
+
+def test_tp_lm_runs_when_configured(monkeypatch):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "or-test")
+    lm = tp.LM("openrouter:openai/gpt-6-luna")
+    tp.configure(lm=lm)
+    assert lm_config.resolve_lm(None) is lm
