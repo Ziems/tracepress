@@ -32,7 +32,8 @@ Use a gateway prefix (`openrouter:`, `portkey:`, `typesafe:`), or name a provide
   self-hosted gateway.
 - **Colons in model names:** a colon after a `/` is part of the model name, so strings like
   `ollama_chat/llama3:8b` work as written.
-- **Other setups:** pass a `dspy.LM` object directly.
+- **Other setups:** pass a `dspy.LM` object directly. See the
+  [DSPy docs](https://dspy.ai/learn/programming/language_models/) for more details.
 
 Keys are read from the environment, or from a `.env` file in the working directory.
 
