@@ -100,7 +100,7 @@ RunStats(calls=186, errors=0, fallbacks=0, timeouts=0, prompt_tokens=132982, com
          cached_prompt_tokens=5120, cached_completion_tokens=1490, cost=$0.033148, seconds=37.3)
 ```
 
-Calls answered from DSPy's disk cache send no request and cost nothing, so they aren't in
+Calls answered from the disk cache send no request and cost nothing, so they aren't in
 `prompt_tokens` or `completion_tokens`. What those calls used when they were first made is
 counted in `cached_prompt_tokens` and `cached_completion_tokens`: the tokens the cache saved you.
 
