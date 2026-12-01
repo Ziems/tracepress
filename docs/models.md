@@ -100,9 +100,13 @@ changed. After a run, `tp.last_run()` shows what it did:
 
 ```python
 >>> tp.last_run()
-RunStats(calls=186, cached=7, errors=0, fallbacks=0, timeouts=0, prompt_tokens=132982,
-         completion_tokens=39700, cost=$0.033148, seconds=37.3)
+RunStats(calls=186, errors=0, fallbacks=0, timeouts=0, prompt_tokens=132982, completion_tokens=39700,
+         cached_prompt_tokens=5120, cached_completion_tokens=1490, cost=$0.033148, seconds=37.3)
 ```
+
+Calls answered from DSPy's disk cache send no request and cost nothing, so they aren't in
+`prompt_tokens` or `completion_tokens`. What those calls used when they were first made is
+counted in `cached_prompt_tokens` and `cached_completion_tokens`: the tokens the cache saved you.
 
 `by_model` and `by_op` break the totals down by model and by operator. `latency()` gives
 per-call percentiles. `status` is `running`, `completed`, `failed` or `cancelled`, and `error`

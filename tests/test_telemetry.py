@@ -1,3 +1,4 @@
+import dataclasses
 import json
 
 import dspy
@@ -96,7 +97,7 @@ def test_cache_and_cost_accounting():
     stats = RunStats()
     stats.record(lm, "lm_map", 1.0, 1_000_000, 1_000_000, ok=True, cached=False)
     stats.record(lm, "lm_map", 0.0, 0, 0, ok=True, cached=True)
-    assert stats.cached_calls == 1 and stats.cost_usd == pytest.approx(0.60)
+    assert stats.cost_usd == pytest.approx(0.60)  # the DSPy cache hit is free
     unknown = dspy.LM("openai/acme-unreleased-model")
     stats.record(unknown, "lm_reduce", 1.0, 100, 10, ok=True, cached=False)
     assert stats.unpriced_calls == 1 and stats.by_model["openai/acme-unreleased-model"].cost_usd is None
@@ -104,6 +105,45 @@ def test_cache_and_cost_accounting():
     assert "cost=$0.600000 (+1 unpriced calls)" in repr(stats)
     stats.record(unknown, "lm_reduce", 1.0, 100, 10, ok=True, cached=False, reported_cost=0.25)
     assert stats.unpriced_calls == 1 and stats.cost_usd == pytest.approx(0.85)
+
+
+def test_disk_cache_hits_report_the_tokens_they_saved(sent, monkeypatch):
+    """A call DSPy's cache answers is free, but its original tokens are still counted, as cached."""
+    from dspy.clients.cache import Cache
+    from dspy.lm15 import Usage
+
+    monkeypatch.setattr(dspy, "cache", Cache(enable_disk_cache=False, enable_memory_cache=True, disk_cache_dir=None))
+    monkeypatch.setattr(lm_config._config, "prices", {**lm_config._config.prices, "func": (1.00, 1.00)})
+
+    class CachedLM(FuncLM):
+        def __init__(self, fn):
+            super().__init__(fn)
+            self._cache_responses = True
+
+        def _answer(self, request):
+            usage = Usage(input_tokens=40, output_tokens=7, total_tokens=47)
+            return dataclasses.replace(super()._answer(request), usage=usage)
+
+    lm = CachedLM(lambda f: {"out": "x"})
+    table = tp.from_rows([tp.Row((("row", i),), {"x": f"cache test {i}"}) for i in range(3)]).lm_map("x -> out", lm=lm)
+
+    table.collect()
+    first = tp.last_run()
+    assert (first.prompt_tokens, first.cached_prompt_tokens) == (120, 0)
+    table.collect()
+    second = tp.last_run()
+    assert lm.calls == 3  # the second run sent no requests
+    assert (second.prompt_tokens, second.completion_tokens, second.cost_usd) == (0, 0, 0)
+    assert (second.cached_prompt_tokens, second.cached_completion_tokens) == (120, 21)
+    assert second.by_model["func"].cached_prompt_tokens == 120
+    assert "cached_prompt_tokens=120, cached_completion_tokens=21" in repr(second)
+
+    _wait()
+    props = sent[-1]["properties"]
+    assert (props["cached_prompt_tokens"], props["cached_completion_tokens"]) == (120, 21)
+    assert props["models"][0]["cached_completion_tokens"] == 21
+    assert not {"cost_usd", "unpriced_calls", "cached_calls"} & set(props)
+    assert all("cost_usd" not in m for m in props["models"])
 
 
 @pytest.mark.parametrize("env", [{"TRACEPRESS_TELEMETRY": "0"}, {"TRACEPRESS_TELEMETRY": "off"}, {"DO_NOT_TRACK": "1"}])

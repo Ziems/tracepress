@@ -8,6 +8,7 @@ pays for calls whose inputs changed.
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import logging
 import os
 import re
@@ -239,21 +240,25 @@ def _table_price(model: str) -> tuple[float, float] | None:
 class ModelStats:
     label: tuple[str, str]  # (gateway, model), see `model_label`
     calls: int = 0
-    cached_calls: int = 0
     prompt_tokens: int = 0
     completion_tokens: int = 0
+    cached_prompt_tokens: int = 0
+    cached_completion_tokens: int = 0
     cost_usd: float | None = 0.0  # None once any paid call had no known price
 
 
 @dataclass
 class RunStats:
     calls: int = 0
-    cached_calls: int = 0  # answered from DSPy's cache, so free
     errors: int = 0
     fallbacks: int = 0  # calls that needed a fallback adapter to parse
     timeouts: int = 0  # attempts abandoned after the timeout (then retried)
     prompt_tokens: int = 0
     completion_tokens: int = 0
+    # The tokens of responses DSPy's disk cache answered: what those calls used when they were
+    # first made. No request was sent, so they're free and not in the counts above.
+    cached_prompt_tokens: int = 0
+    cached_completion_tokens: int = 0
     cost_usd: float = 0.0  # for calls with a known price; see `unpriced_calls`
     unpriced_calls: int = 0  # paid calls to models with no known price
     started: float = field(default_factory=time.monotonic)
@@ -292,10 +297,13 @@ class RunStats:
         prompt: int,
         completion: int,
         ok: bool,
-        cached: bool,
+        cached: bool,  # answered from DSPy's disk cache: no request, so free
         reported_cost: float | None = None,
+        cached_prompt: int = 0,
+        cached_completion: int = 0,
     ) -> None:
-        """`reported_cost` is what the provider billed, when it says; it wins over the price table."""
+        """`reported_cost` is what the provider billed, when it says; it wins over the price table.
+        `cached_prompt` and `cached_completion` are the tokens of responses DSPy's disk cache answered."""
         name = getattr(lm, "model", None) or type(lm).__name__
         model = self.by_model.get(name) or self.by_model.setdefault(name, ModelStats(model_label(lm)))
         model.calls += 1
@@ -307,9 +315,11 @@ class RunStats:
         self.completion_tokens += completion
         model.prompt_tokens += prompt
         model.completion_tokens += completion
+        self.cached_prompt_tokens += cached_prompt
+        self.cached_completion_tokens += cached_completion
+        model.cached_prompt_tokens += cached_prompt
+        model.cached_completion_tokens += cached_completion
         if cached:
-            self.cached_calls += 1
-            model.cached_calls += 1
             return
         cost = reported_cost if reported_cost is not None else call_cost(name, prompt, completion)
         if cost is None:
@@ -325,10 +335,53 @@ class RunStats:
         why = f" ({type(self.error).__name__})" if self.error is not None else ""
         status = "" if self.status == "completed" else f"status={self.status}{why}, "
         return (
-            f"RunStats({status}calls={self.calls}, cached={self.cached_calls}, errors={self.errors}, "
-            f"fallbacks={self.fallbacks}, timeouts={self.timeouts}, prompt_tokens={self.prompt_tokens}, "
-            f"completion_tokens={self.completion_tokens}, cost={cost}, seconds={self.seconds:.1f})"
+            f"RunStats({status}calls={self.calls}, errors={self.errors}, fallbacks={self.fallbacks}, "
+            f"timeouts={self.timeouts}, prompt_tokens={self.prompt_tokens}, completion_tokens={self.completion_tokens}, "
+            f"cached_prompt_tokens={self.cached_prompt_tokens}, cached_completion_tokens={self.cached_completion_tokens}, "
+            f"cost={cost}, seconds={self.seconds:.1f})"
         )
+
+
+# The usage of each response DSPy's cache answered during the current `Executor.call`.
+_cache_hits: contextvars.ContextVar[list[dict[str, Any]] | None] = contextvars.ContextVar(
+    "tracepress_cache_hits", default=None
+)
+_cache_hook_installed = False
+
+
+def _install_cache_hit_usage() -> None:
+    """Keep the usage of responses DSPy's cache answers, which DSPy drops (a hit made no request).
+
+    The cached response still carries the usage it had when it was first made; this wraps DSPy's
+    cache lookup to hand it to `Executor.call`. If DSPy's internals change, cached token counts
+    stay at zero and nothing else breaks."""
+    global _cache_hook_installed
+    if _cache_hook_installed:
+        return
+    try:
+        from dspy.clients import execution
+        from dspy.clients.call_result import usage_dict
+    except ImportError:
+        return
+    lookup = getattr(execution, "_cached", None)
+    if lookup is None:
+        return
+
+    def cached(lm, call):
+        result = lookup(lm, call)
+        hits = _cache_hits.get()
+        if result is not None and hits is not None:
+            try:
+                hits.extend(usage_dict(response) for response in result.responses)
+            except Exception:
+                log.debug("couldn't read a cached response's usage", exc_info=True)
+        return result
+
+    setattr(execution, "_cached", cached)  # noqa: B010 (a plain assignment fails type checking)
+    _cache_hook_installed = True
+
+
+_install_cache_hit_usage()
 
 
 class Executor:
@@ -346,6 +399,8 @@ class Executor:
         async with self.semaphore:
             self.stats.calls += 1
             start = time.monotonic()
+            hits: list[dict[str, Any]] = []
+            hits_token = _cache_hits.set(hits)
             try:
                 with track_usage() as tracker:
                     for attempt in range(_config.timeout_retries + 1):
@@ -359,8 +414,10 @@ class Executor:
             except Exception:
                 self.stats.record(lm, op, time.monotonic() - start, 0, 0, ok=False, cached=False)
                 raise
+            finally:
+                _cache_hits.reset(hits_token)
         # Every request the call made, including responses no adapter could parse. DSPy records
-        # none for requests its cache answered.
+        # none for requests its cache answered: those are in `hits`.
         usage = tracker.get_total_tokens()
         prompt = sum(u.get("prompt_tokens") or 0 for u in usage.values())
         completion = sum(u.get("completion_tokens") or 0 for u in usage.values())
@@ -374,6 +431,8 @@ class Executor:
             ok=True,
             cached=not usage,
             reported_cost=sum(costs) if costs else None,
+            cached_prompt=sum(u.get("prompt_tokens") or 0 for u in hits),
+            cached_completion=sum(u.get("completion_tokens") or 0 for u in hits),
         )
         return pred
 
