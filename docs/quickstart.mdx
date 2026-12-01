@@ -82,6 +82,34 @@ for row in per_task.collect():
       concurrency checks also passed.
 ```
 
+To see the steps behind a result, collect with `lineage=True`. `.inputs()` then goes from a task to
+its runs, and from a run to its steps:
+
+```python
+tasks = per_task.collect(lineage=True)
+wal = next(t for t in tasks if t.task.endswith("wal-recovery-ordering"))
+
+run = wal.inputs()[3]                     # one failed run: wal-recovery-ordering__b8d1f8db
+for step in run.inputs():
+    if step.is_mistake:
+        print(step.step, step.what_happened)
+```
+
+```text
+4 The agent rewrote `_stage_a.py` to normalize segment IDs, entries, and durable counts, but the
+  rewrite defaults a missing durable count to zero and drops other segment fields the old code
+  preserved; this was a mistake.
+5 The agent rewrote `_walk` to sort segments by ID and `_gather` to collect valid-LSN entries
+  tagged with their segment ID, but it stopped limiting gathered entries to each segment's
+  durable prefix.
+10 The agent changed `SegmentManager.snapshot()` to return deep-copied segments but also removed
+  the `active_segment_id` and `max_entries_per_segment` fields, which may break callers that
+  rely on them.
+11 The agent updated `mark_durable` to track durable LSNs and advance the durable prefix, but the
+  shown class does not initialize `_durable_lsns`.
+...
+```
+
 Reruns come from the cache, so changing one prompt and running again only pays for the calls
 that changed.
 
