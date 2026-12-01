@@ -3,15 +3,14 @@ title: "Choose a model"
 ---
 
 TracePress has no default model. Every LM operator needs one, and you pick it in one of
-three ways:
+two ways:
 
 ```python
 tp.configure(lm="openrouter:openai/gpt-6-luna")  # for everything
 notes = steps.lm_map("step_text -> summary", lm="...")  # for one operator
 ```
 
-or by setting the `TRACEPRESS_LM` environment variable. A run without a model fails before it
-makes any calls.
+A run without a model fails before it makes any calls.
 
 `openrouter:openai/gpt-6-luna` is the suggested model. It's cheap (about $0.10 per million input
 tokens and $0.50 per million output tokens) and works well for trace analysis.

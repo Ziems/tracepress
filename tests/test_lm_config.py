@@ -8,7 +8,7 @@ from tracepress import lm as lm_config
 def isolated(monkeypatch, tmp_path):
     """No configured LM, no keys, no .env, and a fresh LM cache for every test."""
     monkeypatch.chdir(tmp_path)
-    for name in ("TRACEPRESS_LM", "OPENROUTER_API_KEY", "PORTKEY_API_KEY", "PORTKEY_BASE_URL"):
+    for name in ("OPENROUTER_API_KEY", "PORTKEY_API_KEY", "PORTKEY_BASE_URL"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setattr(lm_config, "_env_loaded", False)
     monkeypatch.setattr(lm_config, "_lm_cache", {})
@@ -71,9 +71,9 @@ def test_missing_key_names_the_variable():
         lm_config.make_lm("portkey:openai-prod/gpt-5")
 
 
-def test_keys_and_model_come_from_dotenv(tmp_path):
-    (tmp_path / ".env").write_text("TRACEPRESS_LM=openrouter:openai/gpt-6-luna\nOPENROUTER_API_KEY=or-test\n")
-    assert lm_config.resolve_lm(None).model == "openrouter/openai/gpt-6-luna"
+def test_keys_come_from_dotenv(tmp_path):
+    (tmp_path / ".env").write_text("OPENROUTER_API_KEY=or-test\n")
+    assert lm_config.resolve_lm("openrouter:openai/gpt-6-luna").model == "openrouter/openai/gpt-6-luna"
 
 
 def test_plain_litellm_strings_pass_through():

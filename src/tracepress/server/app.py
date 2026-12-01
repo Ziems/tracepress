@@ -12,7 +12,6 @@ from __future__ import annotations
 import asyncio
 import hmac
 import logging
-import os
 import pickle
 import threading
 from collections import deque
@@ -279,7 +278,7 @@ def _report_started(host: str, token: str | None, retain: int | None) -> None:
         local=host in LOCAL_HOSTS,
         token=token is not None,
         retain=retain is not None,
-        default_lm=lm_config.config().lm is not None or bool(os.environ.get("TRACEPRESS_LM")),
+        default_lm=lm_config.config().lm is not None,
     )
 
 

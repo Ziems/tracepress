@@ -15,7 +15,7 @@ Sets global defaults. Unknown names raise `TypeError`.
 
 | Setting | Default | |
 |---|---|---|
-| `lm` | `$TRACEPRESS_LM` | Model for every LM operator: a `provider:model` string, a DSPy model string, or a `dspy.LM`. See [Choose a model](/models). |
+| `lm` | none | Model for every LM operator: a `provider:model` string, a DSPy model string, or a `dspy.LM`. See [Choose a model](/models). |
 | `max_concurrency` | `128` | LM calls in flight at once. |
 | `request_timeout` | `30.0` | Seconds before a per-row or fold-step call is abandoned and retried. |
 | `reduce_timeout` | `120.0` | The same, for full reduce and merge calls. |

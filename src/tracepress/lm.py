@@ -41,7 +41,7 @@ PRICES = {
 @dataclass
 class Config:
     # A `provider:model` string (see `resolve_lm`), a plain DSPy model string, or a
-    # dspy.LM. None means "read TRACEPRESS_LM", and fail if that isn't set either.
+    # dspy.LM. None means no model: LM operators fail unless they pass their own `lm=`.
     lm: str | dspy.LM | None = None
     # How prompts and structured outputs are formatted. JSON parses more reliably than
     # DSPy's default text markers with the models we use.
@@ -196,12 +196,9 @@ def resolve_lm(lm: str | dspy.LM | None) -> dspy.LM:
     if lm is None:
         lm = _config.lm
     if lm is None:
-        _load_env()
-        lm = os.environ.get("TRACEPRESS_LM")
-    if lm is None:
         raise RuntimeError(
-            "No LM configured. Pick one with tp.configure(lm=...), an operator's lm=, or the "
-            f'TRACEPRESS_LM environment variable, e.g. tp.configure(lm="{SUGGESTED_LM}").'
+            "No LM configured. Pick one with tp.configure(lm=...) or an operator's lm=, "
+            f'e.g. tp.configure(lm="{SUGGESTED_LM}").'
         )
     if not isinstance(lm, str):  # a dspy.LM or another dspy.BaseLM
         return lm
