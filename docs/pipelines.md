@@ -80,4 +80,4 @@ tables.
 ## Next steps
 
 - [Why did my runs fail?](/cookbooks/failure-modes): free-form failure modes instead of a fixed taxonomy.
-- [Sources](/sources): reading Harbor jobs and ATIF trajectories.
+- [Load traces](/cookbooks/sources): reading Harbor jobs and ATIF trajectories.

@@ -1,5 +1,5 @@
 ---
-title: Sources
+title: Load traces
 description: "Read traces from Harbor, Claude Code, Codex and OpenTelemetry."
 ---
 
@@ -16,13 +16,14 @@ ATIF trajectory files are supported too. To make a job to try things on, run for
 
 ## Your own coding sessions
 
-Claude Code and Codex keep every session on disk, so you can ask questions of your own work.
+Claude Code and Codex keep every session on disk, so you can ask questions of your own work
+(see [When am I frustrated with my agent?](/cookbooks/frustration)).
 Steps use the same columns as Harbor's, so the same pipelines work:
 
 ```python
 src = tp.read.claude_code(project="my-repo", limit=50)    # or tp.read.codex()
-steps = src.steps.filter(lambda r: r.source == "user")
-moments = steps.lm_map("message -> frustrated: bool, about", instructions="Is the user frustrated with the agent?")
+src.sessions  # one row per session
+src.steps     # one row per step, keyed project > session > step
 ```
 
 ## OpenTelemetry
@@ -37,10 +38,10 @@ Need another format? The `tracepress-add-adapter` skill walks a coding agent thr
 ## Next steps
 
 <CardGroup cols={2}>
-  <Card title="Concepts" icon="diagram-project" href="/concepts">
-    How tables and keys work.
+  <Card title="Choose a model" icon="microchip" href="/models">
+    Pick the model your pipelines call.
   </Card>
-  <Card title="Watch runs live" icon="radio" href="/streaming">
-    Run pipelines on a live stream.
+  <Card title="Live pipelines" icon="radio" href="/cookbooks/live">
+    Receive OpenTelemetry traces as they arrive.
   </Card>
 </CardGroup>

@@ -1,0 +1,38 @@
+---
+title: CLI
+description: "The tracepress command."
+---
+
+Installing TracePress adds one command, `tracepress`.
+
+## tracepress serve
+
+Runs a server that holds one live stream of traces and keeps registered pipelines running on
+it. Clients connect with [`tp.connect`](/reference/python#server).
+
+```bash
+tracepress serve --port 7700 --lm openrouter:openai/gpt-6-luna
+```
+
+| Option | Default | |
+|---|---|---|
+| `--host` | `127.0.0.1` | Interface to listen on. Any non-local host needs `--token`. |
+| `--port` | `7700` | Port to listen on. |
+| `--token` | `$TRACEPRESS_TOKEN` | Token clients must send. |
+| `--retain` | all | Events to keep per table, replayed to pipelines registered later. |
+| `--lm` | none | Default model for pipelines that don't name one, e.g. `openrouter:openai/gpt-6-luna`. |
+
+<Warning>
+Registered pipelines run pickled code, so only connect clients you trust.
+</Warning>
+
+## Next steps
+
+<CardGroup cols={2}>
+  <Card title="Live pipelines" icon="radio" href="/cookbooks/live">
+    Stream traces in, register pipelines and listen.
+  </Card>
+  <Card title="Python SDK" icon="code" href="/reference/python">
+    The client API.
+  </Card>
+</CardGroup>

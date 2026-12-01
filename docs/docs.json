@@ -15,28 +15,31 @@
     "groups": [
       {
         "group": "Get started",
-        "pages": ["index", "quickstart", "coding-agents", "use-cases"]
-      },
-      {
-        "group": "Concepts",
-        "pages": ["concepts"]
-      },
-      {
-        "group": "Guides",
-        "pages": ["sources", "streaming", "models", "optimize"]
+        "pages": [
+          "index",
+          "quickstart",
+          "concepts",
+          "coding-agents"
+        ]
       },
       {
         "group": "Cookbooks",
         "pages": [
-          "pipelines",
+          "cookbooks/sources",
+          "models",
           "cookbooks/failure-modes",
+          "pipelines",
           "cookbooks/frustration",
-          "cookbooks/stuck-detection"
+          "cookbooks/live",
+          "cookbooks/optimize"
         ]
       },
       {
-        "group": "More",
-        "pages": ["telemetry"]
+        "group": "Reference",
+        "pages": [
+          "reference/python",
+          "reference/cli"
+        ]
       }
     ]
   },

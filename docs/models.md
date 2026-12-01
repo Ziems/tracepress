@@ -1,5 +1,5 @@
 ---
-title: "Models"
+title: "Choose a model"
 ---
 
 TracePress has no default model. Every LM operator needs one, and you pick it in one of
@@ -130,5 +130,5 @@ Calls to models with no known price are counted as `unpriced_calls` instead of b
 
 ## Next steps
 
-- [Tune a prompt](/optimize): improve a step against your labels.
-- [Use cases](/use-cases): recipes to run.
+- [Tune a prompt](/cookbooks/optimize): improve a step against your labels.
+- [Live pipelines](/cookbooks/live): run a model on traces as they arrive.
