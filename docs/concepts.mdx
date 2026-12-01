@@ -49,7 +49,7 @@ way to drop rows before you pay for calls:
 user_steps = src.steps.filter(lambda r: r.source == "user")
 ```
 
-## Reduce
+## Language Model Reduce
 
 `group_by(...).lm_reduce(...)` makes one LLM call per group and returns one row per group:
 
@@ -100,7 +100,7 @@ top.inputs()                  # the per-trial rows behind it
 top.inputs()[0].inputs()      # ...down to a run's steps
 ```
 
-## Folds
+## Language Model Fold
 
 `group_by(...).lm_fold(...)` walks a group's rows in key order, one call per row, carrying
 state. Fields on both sides of the arrow are the state:
