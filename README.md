@@ -1,64 +1,88 @@
-![TracePress. Squeeze all the juice from your traces](https://raw.githubusercontent.com/Ziems/tracepress/main/assets/tracepress-wide-light.png)
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Ziems/tracepress/main/assets/tracepress-wide-dark.png">
+    <img alt="TracePress. Squeeze all the juice from your traces" src="https://raw.githubusercontent.com/Ziems/tracepress/main/assets/tracepress-wide-light.png" width="70%">
+  </picture>
+</p>
 
-TracePress runs LLM-powered map/reduce over your agent traces, so you can ask questions of
-hundreds of runs in a few lines of Python. Point it at trajectories and ask, for example:
+<p align="center">
+  <a href="https://docs.tracepress.ai"><img alt="Docs" src="https://img.shields.io/badge/docs-tracepress.ai-E0661A"></a>
+  <a href="https://pypi.org/project/tracepress/"><img alt="PyPI" src="https://img.shields.io/pypi/v/tracepress"></a>
+  <a href="https://pypi.org/project/tracepress/"><img alt="Downloads" src="https://img.shields.io/pypi/dm/tracepress"></a>
+  <a href="https://github.com/Ziems/tracepress/actions/workflows/tests.yml"><img alt="Tests" src="https://github.com/Ziems/tracepress/actions/workflows/tests.yml/badge.svg"></a>
+  <a href="https://github.com/Ziems/tracepress/blob/main/LICENSE"><img alt="License" src="https://img.shields.io/github/license/Ziems/tracepress"></a>
+</p>
 
-- *Why did these runs fail, and what do the failures have in common?*
-- *Which commands break most often?*
-- *What is this agent doing right now, and is it stuck?*
-- *When are my users frustrated and what is causing it?*
-- *What was the agent thinking, and does its reasoning match what it did?*
+<h3 align="center">Ask questions of hundreds of agent runs in a few lines of Python</h3>
 
-The same pipeline runs on a finished batch or a live stream. It's built on
-[DSPy](https://dspy.ai).
+TracePress runs **LLM-powered map/reduce over your agent traces**. Point it at trajectories and ask
+*why did these runs fail?*, *which commands break most often?* or *is this agent stuck right now?*
+The same pipeline runs on a finished batch or a live stream, and it's built on [DSPy](https://dspy.ai).
 
-## Install
+-----
+
+:fire: *News* :fire:
+
+- [Nov 2026] **Lineage, cached reruns, GEPA prompt tuning and `tracepress serve`**: [**docs**](https://docs.tracepress.ai/quickstart#drill-down-and-rerun)
+- [Oct 2026] **TypeSafe's Jev is supported**: matches GPT-6-luna on Who&When Pro at about a third of the cost: [**docs**](https://docs.tracepress.ai/models#jev)
+- [Oct 2026] **Terminal-Bench 2.0 failure taxonomies built in**: [**docs**](https://docs.tracepress.ai/pipelines)
+- [Oct 2026] **Hierarchical Map Reduce for Trace Science**: [**blog**](https://noahziems.com/trace-science)
+
+## Overview
+
+TracePress **makes trace analysis a few lines of code**
+- `lm_map`, `lm_reduce` and `lm_fold` over steps, trials and tasks
+- One-line DSPy signatures: `"step -> what_happened, is_mistake: bool"`
+- Results as plain rows, or pandas with `.to_pandas()`
+
+TracePress **runs the same pipeline on a batch or a live stream**
+- Replay finished runs as a stream with `tp.replay`
+- Receive traces live from any OTLP exporter with `tp.watch.otlp()`
+- Keep pipelines running on a server with [`tracepress serve`](https://docs.tracepress.ai/cookbooks/live#keep-pipelines-running-on-a-server)
+
+TracePress **traces every answer back**
+- Drill from any summary down to the exact steps behind it
+- Rerun with an edit, and only the reduces above it make new LM calls
+- Tune a step's prompt against your labels with GEPA
+
+TracePress **is cheap where it can be**
+- [Jev](https://docs.tracepress.ai/models#jev) for yes/no, pick-one and score stages
+- Reruns come from the cache, so you only pay for prompts that changed
+- Every run reports its LM calls, tokens and cost
+
+Install with uv (or pip):
 
 ```bash
-uv add tracepress        # or: pip install tracepress
+uv add tracepress
 ```
-
-Pick a model. GPT-6-luna is a good balance between cost, performance, and speed:
 
 ```python
 import tracepress as tp
 
-os.environ["OPENROUTER_API_KEY"] = "sk-or-..."
-tp.configure(lm="openrouter:openai/gpt-6-luna")
+tp.configure(lm="openrouter:openai/gpt-6-luna")  # needs OPENROUTER_API_KEY
 ```
 
-You can also use Portkey, any model DSPy supports, or a model you host locally (Ollama, vLLM, or any
-OpenAI-compatible server); see [docs/models.md](https://github.com/Ziems/tracepress/blob/main/docs/models.md).
-
-**Use Jev wherever a classification is all you need.** For a stage whose answer is a yes/no, a
-pick from fixed options, or a score, TypeSafe's Jev is the recommended model: it's far cheaper
-and faster than a generative model, and on the Who&When Pro failure-attribution benchmark it
-matched GPT-6-luna's accuracy at about a third of the cost and in seconds instead of minutes.
-Set `TYPESAFE_API_KEY` and pass `lm="typesafe:jev-latest"` to those
-operators. Keep a generative model for stages that write text. See
-[docs/models.md](https://github.com/Ziems/tracepress/blob/main/docs/models.md#jev).
-
-### Use it from your coding agent
-
-TracePress ships skills that teach Claude Code, Codex, Cursor and other coding agents to
-build and run pipelines for you:
+Or let your coding agent build the pipelines. TracePress ships skills for Claude Code, Codex,
+Cursor and others:
 
 ```bash
 npx skills add Ziems/tracepress
 ```
 
-Then ask in plain words: *"Load the Harbor job in jobs/my-job, find out why the failed runs
-failed, and give me the common failure modes per task."*
+**Works with:** [Harbor](https://github.com/harbor-framework/harbor) jobs, ATIF trajectories,
+Claude Code and Codex sessions, and OpenTelemetry (GenAI conventions, OpenInference, OpenLLMetry),
+from files or live. **Models:** OpenRouter, Portkey, TypeSafe's Jev, locally hosted models
+(Ollama, vLLM), or anything DSPy supports.
 
-- **tracepress-analyze-traces:** failure modes, summaries and comparisons over finished runs.
-- **tracepress-stream-traces:** live monitoring with running notes per trial.
-- **tracepress-add-adapter:** support for a new trace format (pull requests appreciated :P).
+## Getting started
 
-## Why did these runs fail?
+[Install TracePress and run your first pipeline](https://docs.tracepress.ai/quickstart) in a few
+minutes, then [point it at your own traces](https://docs.tracepress.ai/cookbooks/sources).
 
-Summarize every step, then roll the summaries up per trial and per task. Each trial's summary
-sees the task the agent was given and the verifier's failed tests, and the task-level summary
-compares the runs that passed with the ones that didn't:
+## TracePress in 1 minute
+
+Find out why runs in a [Harbor](https://github.com/harbor-framework/harbor) job failed, and what
+the failures have in common per task:
 
 ```python
 src = tp.read.harbor("jobs/my-job")
@@ -87,23 +111,15 @@ per_task = (
 )
 ```
 
-`step` is the whole step (its message, reasoning, tool calls and output). Columns with one value
-per trial, like `reward` and `instruction` joined from `src.trials`, reach the trial's reduce once
-rather than once per step, and are carried onto its output rows. The full pipeline, including
-`failed_tests` and `failed_runs`, is in
-[examples/failure_modes.py](https://github.com/Ziems/tracepress/blob/main/examples/failure_modes.py).
-Here's an excerpt of its output on two tasks from the sample job: 10 trials, 173 LM calls, $0.03.
+TracePress then:
+1. Summarizes every step: its message, reasoning, tool calls and output.
+2. Rolls the steps up per trial, next to the task, the reward and the verifier's failed tests.
+3. Compares the passing and failing runs of each task.
+4. Caches every LM call, so reruns only pay for prompts that changed.
+5. Keeps each row's key, so you can drill from any summary back to its steps.
 
-> **mvcc-lsm-compaction** (1 of 5 runs passed)
->
-> - ✗ The agent was supposed to retain only the versions needed for visibility while respecting the
->   storage budget. Instead, it retained every version in the tested case, causing the
->   storage-budget check to fail. (3 of 4 failed runs)
-> - ✗ The agent was supposed to preserve the unpublished prepared versions needed for correct
->   visibility across flushes, including tombstone tails, interleaved keys, ordered prepared
->   versions, and versions left after partial publication. Instead, flush handling did not reliably
->   preserve those cases. (1 of 4 failed runs)
->
+On the sample job (10 trials, 173 LM calls, $0.03), part of the output reads:
+
 > **embedding-drift-monitor** (4 of 5 runs passed)
 >
 > - ✗ The agent was supposed to make pairwise cosine calculations match the reference values, but
@@ -111,177 +127,38 @@ Here's an excerpt of its output on two tasks from the sample job: 10 trials, 173
 > - ✓ Passing runs tested behavior across stable, drifting, and zero-containing data ... and verified
 >   that stable data avoided false alerts while clear drift was detected.
 
-Every row keeps its key, so you can drill from any summary back to the exact steps behind it.
-Reruns come from the cache, so you only pay for prompts that changed.
+## Runnable examples
 
-To see what a conclusion was built from, collect with lineage and walk down. To ask what it
-would have been if an input were different, rerun with an edit. Only the reduces above the
-edit make new LM calls:
+[examples/](https://github.com/Ziems/tracepress/tree/main/examples) has runnable scripts. Run them
+on your own Harbor job, such as one from
+`harbor run -d terminal-bench-sample@2.0 -a claude-code -m anthropic/claude-opus-5-5`.
 
-```python
-top = overall.collect(lineage=True)[0]
-for task in top.inputs():  # the per-task rows behind the conclusion
-    print(task.task, task.common_failures)
-task.inputs()[0].inputs()  # ...down to a run's steps
-
-what_if = overall.rerun(edit={("trial", "t1"): ("trial", "t2")})  # as if run t1 had gone like t2
-what_if.collect()
-tp.last_run()  # e.g. 2 of 173 LM calls ran again
-```
-
-If you have labels for some rows, tune a step's prompt against them with GEPA. Only that step
-reruns for each candidate prompt:
-
-```python
-labels = pd.read_csv("doom_loop_labels.csv")  # trial, doom_loop
-detector = src.steps.group_by("trial").lm_reduce("source, message, tool_calls -> doom_loop: bool")
-detector = detector.optimize(labels, metric="doom_loop")
-print(detector.optimize_report)  # held-out score before and after
-detector.instructions  # the tuned prompt
-```
-
-[examples/optimize_step_kinds.py](https://github.com/Ziems/tracepress/blob/main/examples/optimize_step_kinds.py)
-runs this on the sample job: classifying steps from their summaries, it took held-out accuracy
-from 0.62 to 0.69 for about 2 cents.
-
-## Built-in Terminal-Bench taxonomies
-
-For Harbor jobs, the failure taxonomies from the
-[Terminal-Bench 2.0 paper](https://arxiv.org/abs/2601.11868) are built in. One labels each
-failed run against 9 failure modes, and the other classifies every failed command:
-
-```python
-from tracepress.pipelines import harbor
-
-src = tp.read.harbor("jobs/my-job")
-modes, commands = tp.collect(harbor.trajectory_taxonomy(src), harbor.step_taxonomy(src, failed_only=True))
-```
-
-Here's the result on 9 failed trials from the sample job:
-
-| Failure class | Share of failed trials |
+| Task | Examples |
 |---|---|
-| Execution | 44% |
-| Verification | 44% |
-| Coherence | 22% |
-
-| Most common failed commands (32 in total) | Count |
-|---|---|
-| Testing & Quality / assertion or spec violation | 17 |
-| Runtime, Interpreters & Processes / application-level failure reported | 7 |
-| Interpreters & REPLs / module or library not found at runtime | 2 |
-
-Each label comes with the judge's rationale, citing step numbers. See
-[docs/pipelines.md](https://github.com/Ziems/tracepress/blob/main/docs/pipelines.md).
-
-## Watch runs live
-
-`lm_fold` keeps a running note per trial and updates it as each step arrives. `tp.replay` plays
-stored runs back as a stream, so you can try it without a live system:
-
-```python
-live = tp.replay(tp.read.harbor("jobs/my-job"))  # or a live source
-monitor = (
-    live.table("steps")
-    .group_by("trial")
-    .lm_fold(
-        "progress, source, message, reasoning, tool_calls: list[dict], observation -> progress, stuck: bool, concern",
-        emit="update",
-    )
-)
-
-async for event in monitor.events():
-    print(event)
-```
-
-Here's how one trial's note grew, from [examples/live_monitor.py](https://github.com/Ziems/tracepress/blob/main/examples/live_monitor.py):
-
-```
-[v1]  Task is to repair `/app/` WAL storage and recovery while preserving required APIs and engine
-      internals. Recovery must honor durable prefixes and contiguous LSN ordering, …
-[v4]  The agent began rewriting the broken pieces and updated `/app/_stage_a.py`. The visible code
-      normalizes crash snapshots by retaining only durable entries and deep-copying them; …
-[v18] The agent ran an end-to-end check with 10 updates across 4 segments. Runtime state and
-      recovered state matched, committed and replayed LSNs were ordered 1–10, …
-```
-
-### Keep pipelines running on a server
-
-`tracepress serve` holds one live stream of traces and runs registered pipelines on it
-continuously. Any client can stream traces in or register a pipeline, and any client can
-listen. They don't have to be the same client, or on the same machine:
-
-```bash
-tracepress serve --port 7700 --lm openrouter:openai/gpt-6-luna
-```
-
-```python
-client = tp.connect("localhost:7700")
-client.stream(tp.watch.otlp())  # or client.push(rows, table="steps")
-
-live = client.source  # the server's stream, to build pipelines on
-frustration = live.steps.lm_map("source, message -> frustrated: bool, why")
-client.register(name="frustration", pipeline=frustration)
-
-# in another process, e.g. a Slack bot
-async for e in tp.connect("localhost:7700").listen("frustration"):
-    if e.row.frustrated:
-        slack.post(e.row.why)
-```
-
-A pipeline registered later catches up on the stream so far, and registering a name again
-replaces it. Registering ships the pipeline's code (pickled), so the server runs what clients
-send. It listens on localhost by default; any other `--host` needs a token. Set
-`TRACEPRESS_TOKEN` on both sides (server and client read it), or pass `--token` and
-`tp.connect(addr, token=...)`.
-
-## Your own coding sessions
-
-Claude Code and Codex keep every session on disk, so you can ask questions of your own
-work. Steps use the same columns as Harbor's, so the same pipelines work:
-
-```python
-src = tp.read.claude_code(project="my-repo", limit=50)  # or tp.read.codex()
-steps = src.steps.filter(lambda r: r.source == "user")
-moments = steps.lm_map("message -> frustrated: bool, about", instructions="Is the user frustrated with the agent?")
-```
-
-## OpenTelemetry
-
-`tp.read.otel(path)` reads OTLP JSON files, and `tp.watch.otlp()` receives traces live from any
-OTLP exporter. Spans following the GenAI conventions, OpenInference or OpenLLMetry (OpenAI
-Agents SDK, LangChain, LlamaIndex, Pydantic AI, Vercel AI SDK, …) become agent steps:
-
-```python
-live = tp.watch.otlp(port=4318)  # then set OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318
-monitor = (
-    live.table("steps")
-    .group_by("trace")
-    .lm_fold(
-        "progress, source, message, reasoning, tool_calls: list[dict], observation -> progress, stuck: bool",
-        emit="update",
-    )
-)
-async for event in monitor.events():
-    print(event)
-```
-
-The raw span tree is there too, as the `spans` table.
-
-## Works with
-
-- **Traces:** [Harbor](https://github.com/harbor-framework/harbor) jobs, ATIF trajectory files,
-Claude Code and Codex sessions, and OpenTelemetry (files or live). DSPy traces are planned.
-- **Models:** OpenRouter, Portkey, TypeSafe's Jev, locally hosted models, or almost any other model ([docs/models.md](https://github.com/Ziems/tracepress/blob/main/docs/models.md)).
-- **Output:** plain rows, or pandas with `.to_pandas()`.
+| Failure analysis | [Failure modes per task](https://github.com/Ziems/tracepress/blob/main/examples/failure_modes.py), [Terminal-Bench taxonomies](https://github.com/Ziems/tracepress/blob/main/examples/harbor_taxonomy.py) |
+| Live monitoring | [Running notes per trial](https://github.com/Ziems/tracepress/blob/main/examples/live_monitor.py), [Pipelines on a server](https://docs.tracepress.ai/cookbooks/live#keep-pipelines-running-on-a-server) |
+| Prompt tuning | [GEPA on step kinds](https://github.com/Ziems/tracepress/blob/main/examples/optimize_step_kinds.py) |
+| Walkthrough | [A whole analysis, saved with its outputs](https://github.com/Ziems/tracepress/blob/main/examples/explore_results.ipynb) |
 
 ## Learn more
 
-- [examples/explore_results.ipynb](https://github.com/Ziems/tracepress/blob/main/examples/explore_results.ipynb) walks through a whole
-analysis. It's saved with its outputs, so you can read it without running anything.
-- [examples/](https://github.com/Ziems/tracepress/tree/main/examples) has runnable scripts. Clone the repo and run them on your own [Harbor](https://github.com/harbor-framework/harbor) job, such as one from
-  `harbor run -d terminal-bench-sample@2.0 -a claude-code -m anthropic/claude-opus-5-5`.
+Read the [docs](https://docs.tracepress.ai), the [Trace Science post](https://noahziems.com/trace-science),
+and [case studies](https://tracepress.ai) from teams using TracePress.
 
+## Questions and feedback
+
+Bugs, feature requests and questions are all welcome as
+[GitHub issues](https://github.com/Ziems/tracepress/issues/new).
+
+## Contributing
+
+Pull requests are welcome, especially adapters for new trace formats. The
+`tracepress-add-adapter` skill walks a coding agent through writing one. For development:
+
+```bash
+uv sync
+uv run pytest
+```
 
 ## Acknowledgements
 
@@ -304,11 +181,3 @@ If you find this useful, feel free to cite:
   note   = {https://noahziems.com/trace-science},
 }
 ```
-
-## Development
-
-```bash
-uv sync
-uv run pytest
-```
-
