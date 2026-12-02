@@ -1,0 +1,5 @@
+/* The home page opens with the TracePress banner, so hide its title and description. */
+html[data-current-path="/"] #header,
+html[data-current-path="/index"] #header {
+  display: none;
+}
