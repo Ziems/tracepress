@@ -13,7 +13,7 @@
   <a href="https://github.com/Ziems/tracepress/blob/main/LICENSE"><img alt="License" src="https://img.shields.io/github/license/Ziems/tracepress"></a>
 </p>
 
-<h3 align="center">Ask questions of hundreds of agent runs in a few lines of Python</h3>
+<h3 align="center">Extract insights from gigabytes of agent traces in a few lines of Python</h3>
 
 TracePress runs **LLM-powered map/reduce over your agent traces**. Point it at trajectories and ask
 *why did these runs fail?*, *which commands break most often?* or *is this agent stuck right now?*
