@@ -56,7 +56,8 @@ class Triage(dspy.Signature):
     step_text: str = dspy.InputField()
     failed: Noul = dspy.OutputField(desc="Did this step fail?")
     kind: Annotated[Literal["tool", "reasoning", "planning"], Choice] = dspy.OutputField(
-        desc="What kind of mistake it is, if any")
+        desc="What kind of mistake it is, if any"
+    )
 
 
 judged = steps.lm_map(Triage, lm="typesafe:jev-latest")
