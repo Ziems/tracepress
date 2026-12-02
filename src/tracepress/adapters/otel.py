@@ -27,7 +27,7 @@ from typing import Any
 
 from ..rows import Closed, Event, Key, Row, RowAdded
 from ..schema import Schema
-from .atif import STEP_COLUMNS, STEP_RECORD, TOOL_CALL_COLUMNS
+from .atif import IMAGE_PLACEHOLDER, STEP_COLUMNS, STEP_RECORD, TOOL_CALL_COLUMNS
 from .base import Adapter
 
 TRACE_COLUMNS = {
@@ -349,6 +349,12 @@ def _text(value: Any) -> str | None:
     return json.dumps(value)
 
 
+def _media_placeholder(part: dict) -> str:
+    """A GenAI `blob`, `uri` or `file` part. Its content is dropped, like images in other formats."""
+    modality = str(part.get("modality") or "").lower()
+    return IMAGE_PLACEHOLDER if modality == "image" else f"[{modality or 'file'} omitted]"
+
+
 def _arguments(value: Any) -> Any:
     value = _json(value)
     return value if isinstance(value, dict) or value is None else {"input": value}
@@ -379,6 +385,8 @@ def _semconv_messages(value: Any) -> list[dict]:
                 texts.append(part.get("content"))
             elif kind == "reasoning":
                 thoughts.append(part.get("content"))
+            elif kind in ("blob", "uri", "file"):
+                texts.append(_media_placeholder(part))
             elif kind == "tool_call":
                 calls.append(
                     {"id": part.get("id"), "name": part.get("name"), "arguments": _arguments(part.get("arguments"))}
