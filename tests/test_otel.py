@@ -292,6 +292,47 @@ def test_semconv_steps(otel_file):
     assert steps[2].message == "18C and sunny." and steps[2].metrics == {"input_tokens": 150, "output_tokens": 10}
 
 
+def test_semconv_media_parts(tmp_path):
+    image = {"type": "blob", "modality": "image", "mime_type": "image/png", "content": "iVBORw0KGgo="}
+    audio = {"type": "uri", "modality": "audio", "uri": "https://example.com/a.wav"}
+    inputs = [{"role": "user", "parts": [{"type": "text", "content": "What is this?"}, image]}]
+    outputs = [{"role": "assistant", "parts": [{"type": "text", "content": "A cat. Here it is again:"}, image]}]
+    first = span(
+        "e" * 32,
+        "00000000000000e1",
+        "chat gpt-6",
+        0,
+        1,
+        **{
+            "gen_ai.operation.name": "chat",
+            "gen_ai.input.messages": json.dumps(inputs),
+            "gen_ai.output.messages": json.dumps(outputs),
+        },
+    )
+    # A message with only a media part is kept, not dropped.
+    second = span(
+        "f" * 32,
+        "00000000000000f1",
+        "chat gpt-6",
+        2,
+        3,
+        **{
+            "gen_ai.operation.name": "chat",
+            "gen_ai.input.messages": json.dumps([{"role": "user", "parts": [audio]}]),
+            "gen_ai.output.messages": json.dumps(outputs[:1]),
+        },
+    )
+    path = tmp_path / "traces.jsonl"
+    path.write_text(json.dumps(request([first, second])))
+    steps = tp.read.otel(path).table("steps").collect()
+    assert [(s.source, s.message) for s in steps] == [
+        ("user", "What is this?\n[image omitted]"),
+        ("agent", "A cat. Here it is again:\n[image omitted]"),
+        ("user", "[audio omitted]"),
+        ("agent", "A cat. Here it is again:\n[image omitted]"),
+    ]
+
+
 def test_openinference_steps(otel_file):
     steps = [s for s in tp.read.otel(otel_file).table("steps").collect() if s.trace == "b" * 32]
     assert [s.source for s in steps] == ["user", "agent", "agent", "agent"]

@@ -403,6 +403,8 @@ Results that only show up in the next LLM call's input (tool messages) fill call
 Messages are read from `gen_ai.input/output.messages`, OpenInference's
 `llm.input/output_messages.N.*`, OpenLLMetry's `gen_ai.prompt/completion.N.*`, the older
 GenAI span events, or as a last resort `input.value` / `output.value`.
+GenAI media parts (`blob`, `uri`, `file`) are dropped and replaced with `[image omitted]`,
+or `[audio omitted]` / `[video omitted]` for other modalities.
 
 Live closure: steps stream as they complete (all calls answered, or the same agent made its
 next LLM call). A trace closes `settle` seconds (default 2) after its root span arrives, or
