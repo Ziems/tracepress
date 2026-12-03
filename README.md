@@ -62,24 +62,11 @@ import tracepress as tp
 tp.configure(lm="openrouter:openai/gpt-6-luna")  # needs OPENROUTER_API_KEY
 ```
 
-Or let your coding agent set it up. Paste this prompt into Claude Code, Codex, Cursor or
-another agent:
+Or let your coding agent build the pipelines. TracePress ships skills for Claude Code, Codex,
+Cursor and others:
 
-```text
-Analyze my agent traces with TracePress (https://tracepress.ai) and show me what it finds:
-
-1. Install TracePress: `uv add tracepress` in a uv project, otherwise `pip install tracepress`.
-2. Pick a model. If OPENROUTER_API_KEY, OPENAI_API_KEY or ANTHROPIC_API_KEY is set (in the
-   environment or `.env`), use that provider with `tp.configure(lm=...)`. Otherwise ask me which
-   provider to use. Don't print secrets.
-3. Find traces to analyze: a Harbor job directory in this project, or else my Claude Code
-   sessions (`tp.read.claude_code()`) or Codex sessions (`tp.read.codex()`). Tell me what you
-   found, and ask before sending any of it to the model.
-4. Using the tracepress-analyze-traces skill
-   (https://raw.githubusercontent.com/Ziems/tracepress/main/skills/tracepress-analyze-traces/SKILL.md),
-   take about 20 sessions or trials, label what each one was about and whether it went well,
-   then summarize the patterns. Show me the result table and what the run cost
-   (`tp.last_run()`).
+```bash
+npx skills add Ziems/tracepress
 ```
 
 **Works with:** [Harbor](https://github.com/harbor-framework/harbor) jobs, ATIF trajectories,
