@@ -1,16 +1,22 @@
 ---
 title: Use it from your coding agent
-description: "Skills that teach coding agents to build and run TracePress pipelines."
+description: "Set up TracePress from your coding agent, and the skills that teach it to build pipelines."
 ---
 
 TracePress ships skills that teach Claude Code, Codex, Cursor and other coding agents to build
-and run pipelines for you:
+and run pipelines for you. To get started, paste this prompt into your agent. It installs
+TracePress, picks a model and runs a first analysis on your traces:
 
-```bash
-npx skills add Ziems/tracepress
+```text Agent setup prompt wrap
+Analyze my agent traces with TracePress (https://tracepress.ai) and show me what it finds:
+
+1. Install TracePress: `uv add tracepress` in a uv project, otherwise `pip install tracepress`.
+2. Pick a model. If OPENROUTER_API_KEY, OPENAI_API_KEY or ANTHROPIC_API_KEY is set (in the environment or `.env`), use that provider with `tp.configure(lm=...)`. Otherwise ask me which provider to use. Don't print secrets.
+3. Find traces to analyze: a Harbor job directory in this project, or else my Claude Code sessions (`tp.read.claude_code()`) or Codex sessions (`tp.read.codex()`). Tell me what you found, and ask before sending any of it to the model.
+4. Using the tracepress-analyze-traces skill (https://raw.githubusercontent.com/Ziems/tracepress/main/skills/tracepress-analyze-traces/SKILL.md), take about 20 sessions or trials, label what each one was about and whether it went well, then summarize the patterns. Show me the result table and what the run cost (`tp.last_run()`).
 ```
 
-Then ask in plain words: *"Load the Harbor job in jobs/my-job, find out why the failed runs
+After that, ask in plain words: *"Load the Harbor job in jobs/my-job, find out why the failed runs
 failed, and give me the common failure modes per task."*
 
 ## The skills
