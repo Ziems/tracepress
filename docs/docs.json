@@ -60,7 +60,7 @@
   "integrations": {
     "posthog": {
       "apiKey": "phc_BUjKjPdSTDzmDqtvi3Ztk2uTDGJSoWgXPVF2dXpXH4in",
-      "apiHost": "https://us.i.posthog.com"
+      "apiHost": "https://t.tracepress.ai"
     }
   }
 }
