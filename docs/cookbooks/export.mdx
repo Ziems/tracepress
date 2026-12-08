@@ -125,23 +125,6 @@ avg(avg_over_time({service_name="tracepress"} | unwrap gen_ai_evaluation_score_v
 {resource.service.name="tracepress" && span.gen_ai.evaluation.score.label != "healthy"}
 ```
 
-Two Grafana details:
-- Loki can't list structured metadata values for a dashboard variable, but Tempo can: build
-  dropdowns from a Tempo attribute such as `tracepress.model`.
-- A Loki instant query grouped by a label (for a pie chart or bar gauge) needs the **Table**
-  format, and the panel needs to show every row (`reduceOptions.values: true`). Otherwise the
-  groups collapse into one value.
-
-The demo's [dashboard JSON](https://github.com/Ziems/tracepress/blob/main/examples/grafana/provisioning/tracepress-dashboard.json)
-is a starting point to copy.
-
-## Registering again sends again
-
-A pipeline registered on a server catches up on the stream so far, and so do its sinks. Register
-the same name again (say, after editing it) and the sinks export every earlier result a second
-time. If a pipeline only needs traffic from now on, start the server with `--retain 0`, which
-keeps no history.
-
 ## Write your own sink
 
 Subclass `tp.Sink` and implement `write`:
