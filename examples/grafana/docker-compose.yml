@@ -1,0 +1,26 @@
+# Grafana (with Tempo, Loki, Prometheus and an OpenTelemetry collector) next to a TracePress server.
+#   docker compose up -d --build     then: uv run python examples/grafana/demo.py
+services:
+  lgtm:
+    image: grafana/otel-lgtm:latest
+    ports:
+      - "3000:3000"   # Grafana (no login)
+      - "4318:4318"   # OTLP/HTTP: agents and TracePress sinks send here
+    volumes:
+      - ./provisioning/dashboards.yaml:/otel-lgtm/grafana/conf/provisioning/dashboards/tracepress.yaml:ro
+      - ./provisioning/tracepress-dashboard.json:/otel-lgtm/tracepress-dashboard.json:ro
+
+  tracepress:
+    build:
+      context: ../..
+      dockerfile: examples/grafana/Dockerfile
+    ports:
+      - "7700:7700"
+    # --retain 0: keep no history, so each demo run evaluates only its own agent runs (a pipeline
+    # registered again would otherwise catch up on, and re-send, everything streamed before).
+    command: ["tracepress", "serve", "--host", "0.0.0.0", "--port", "7700", "--retain", "0"]
+    environment:
+      TRACEPRESS_TOKEN: ${TRACEPRESS_TOKEN:-demo}  # serving beyond localhost needs a token
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}  # only for the demo's LM pipeline
+    depends_on:
+      - lgtm

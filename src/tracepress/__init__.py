@@ -1,12 +1,13 @@
 """TracePress: LLM-powered map/reduce over agent traces, for batch and streaming data."""
 
-from . import pipelines, read, watch
+from . import pipelines, read, sinks, watch
 from .adapters import Adapter, from_pandas, from_rows, replay
 from .lm import LM, configure
 from .plan import GroupedTable, Table, acollect, collect, every, rows_to_pandas
 from .rows import Closed, Row, RowAdded, RowUpdated
 from .schema import Schema
 from .server import connect
+from .sinks import Sink
 
 
 def last_run():
@@ -28,6 +29,7 @@ __all__ = [
     "RowAdded",
     "RowUpdated",
     "Schema",
+    "Sink",
     "Table",
     "acollect",
     "collect",
@@ -41,5 +43,6 @@ __all__ = [
     "read",
     "replay",
     "rows_to_pandas",
+    "sinks",
     "watch",
 ]

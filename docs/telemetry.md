@@ -15,6 +15,7 @@ one-time notice.
 - `server_started`: when `tracepress serve` (or `serve_in_thread`) starts.
 - `pipeline_registered`: each time a client registers a pipeline on a server. A registered
   pipeline also sends its `run_completed` when it stops.
+- `sinks_used`: each time a pipeline starts writing to sinks, with `table.to(...)` or on a server.
 
 ## What is sent
 
@@ -36,6 +37,8 @@ one-time notice.
 - For the server: whether it listens only on this machine, whether it uses a token, keeps a
   limited history or has a default model, and each registered pipeline's operator counts.
   Never the address or the pipeline's code.
+- For sinks: how many of each kind (`otlp`, or `custom` for your own) and whether they run on a
+  server. Never the endpoint, headers or column names.
 - A random install id, kept in `~/.config/tracepress/telemetry.json`. It isn't derived from
   your machine; delete the file to reset it.
 

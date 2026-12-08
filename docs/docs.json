@@ -33,6 +33,7 @@
           "pipelines",
           "cookbooks/frustration",
           "cookbooks/live",
+          "cookbooks/export",
           "cookbooks/optimize"
         ]
       },

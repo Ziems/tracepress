@@ -288,6 +288,19 @@ def test_server_reports_start_registration_and_its_source(sent):
     assert runs and all(r["sources"] == ["server"] for r in runs)  # each pipeline reports when it stops
 
 
+def test_sinks_report_their_kinds_not_their_endpoints(sent):
+    from test_sinks import Recording, trial_row
+
+    rows = [trial_row("t", "a", 1)]
+    tp.from_rows(rows).to(Recording())
+    telemetry.report_sinks([tp.sinks.otlp("http://secret-host:4318"), Recording()], server=True)
+    _wait()
+    local, remote = _events(sent, "sinks_used")
+    assert local["sinks"] == {"custom": 1} and not local["server"]
+    assert remote["sinks"] == {"otlp": 1, "custom": 1} and remote["server"]
+    assert "secret-host" not in json.dumps(remote)
+
+
 def test_finished_sends_are_forgotten(sent):
     stats = RunStats()
     stats.record(dspy.LM("openai/gpt-5"), "lm_map", 1.0, 10, 5, ok=True, cached=False)

@@ -23,6 +23,7 @@ The same pipeline runs on a finished batch or a live stream, and it's built on [
 
 :fire: *News* :fire:
 
+- [Dec 2026] **Sinks: send results to Grafana, Langfuse or any OpenTelemetry backend**, next to the traces they're about: [**docs**](https://docs.tracepress.ai/cookbooks/export)
 - [Nov 2026] **Lineage, cached reruns, GEPA prompt tuning and `tracepress serve`**: [**docs**](https://docs.tracepress.ai/quickstart#drill-down-and-rerun)
 - [Oct 2026] **TypeSafe's Jev is supported**: matches GPT-6-luna on Who&When Pro at about a third of the cost: [**docs**](https://docs.tracepress.ai/models#jev)
 - [Oct 2026] **Terminal-Bench 2.0 failure taxonomies built in**: [**docs**](https://docs.tracepress.ai/pipelines)
@@ -33,12 +34,13 @@ The same pipeline runs on a finished batch or a live stream, and it's built on [
 TracePress **makes trace analysis a few lines of code**
 - `lm_map`, `lm_reduce` and `lm_fold` over steps, trials and tasks
 - One-line DSPy signatures: `"step -> what_happened, is_mistake: bool"`
-- Results as plain rows, or pandas with `.to_pandas()`
+- Results as plain rows, pandas with `.to_pandas()`, or straight into Grafana with `.to(tp.sinks.otlp())`
 
 TracePress **runs the same pipeline on a batch or a live stream**
 - Replay finished runs as a stream with `tp.replay`
 - Receive traces live from any OTLP exporter with `tp.watch.otlp()`
 - Keep pipelines running on a server with [`tracepress serve`](https://docs.tracepress.ai/cookbooks/live#keep-pipelines-running-on-a-server)
+- Send results to Grafana, Langfuse or any OpenTelemetry backend with [`tp.sinks.otlp()`](https://docs.tracepress.ai/cookbooks/export)
 
 TracePress **traces every answer back**
 - Drill from any summary down to the exact steps behind it

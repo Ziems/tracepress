@@ -19,7 +19,7 @@ tracepress serve --port 7700 --lm openrouter:openai/gpt-6-luna
 | `--host` | `127.0.0.1` | Interface to listen on. Any non-local host needs `--token`. |
 | `--port` | `7700` | Port to listen on. |
 | `--token` | `$TRACEPRESS_TOKEN` | Token clients must send. |
-| `--retain` | all | Events to keep per table, replayed to pipelines registered later. |
+| `--retain` | all | Events to keep per table, replayed to pipelines registered later (and so sent again by their sinks). `0` keeps none. |
 | `--lm` | none | Default model for pipelines that don't name one, e.g. `openrouter:openai/gpt-6-luna`. |
 
 <Warning>

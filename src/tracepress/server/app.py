@@ -10,6 +10,7 @@ server listens on localhost by default and needs a token for anything else.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import hmac
 import logging
 import pickle
@@ -26,6 +27,7 @@ from .. import runtime, telemetry
 from ..adapters.base import Adapter
 from ..rows import Event, RowAdded, RowUpdated, sort_key
 from ..schema import Schema
+from ..sinks.base import SinkWriter
 from .protocol import decode, encode
 
 log = logging.getLogger("tracepress")
@@ -105,14 +107,15 @@ def rebind(node, source: ServerSource, memo: dict | None = None):
 
 
 class Pipeline:
-    """One registered pipeline: its run, its newest rows, and who's listening."""
+    """One registered pipeline: its run, its newest rows, who's listening, and the sinks it writes to."""
 
-    def __init__(self, name: str, node):
+    def __init__(self, name: str, node, sinks: list | None = None):
         self.name, self.node = name, node
         self.rows: dict = {}
         self.listeners: set[asyncio.Queue] = set()
         self.status, self.error = "running", None
         self.task: asyncio.Task | None = None
+        self.writer = SinkWriter(sinks, node.schema, name) if sinks else None
 
     def send(self, message: dict[str, Any] | None) -> None:
         for queue in self.listeners:
@@ -120,10 +123,13 @@ class Pipeline:
 
     async def run(self) -> None:
         try:
-            async for event in runtime.stream_events(self.node):
-                if isinstance(event, (RowAdded, RowUpdated)):
-                    self.rows[event.row.key] = event.row
-                self.send(encode(event))
+            async with self.writer or contextlib.nullcontext():
+                async for event in runtime.stream_events(self.node):
+                    if isinstance(event, (RowAdded, RowUpdated)):
+                        self.rows[event.row.key] = event.row
+                    self.send(encode(event))
+                    if self.writer is not None:
+                        await self.writer.send(event)
             self.status = "finished"
         except asyncio.CancelledError:
             self.status = "stopped"
@@ -136,7 +142,10 @@ class Pipeline:
             self.send(None)  # ends every listener's stream
 
     def info(self) -> dict[str, Any]:
-        return {"name": self.name, "status": self.status, "error": self.error, "rows": len(self.rows)}
+        info = {"name": self.name, "status": self.status, "error": self.error, "rows": len(self.rows)}
+        if self.writer is not None:
+            info["sinks"] = self.writer.stats()
+        return info
 
 
 def make_app(token: str | None = None, retain: int | None = None) -> web.Application:
@@ -197,11 +206,14 @@ def make_app(token: str | None = None, retain: int | None = None) -> web.Applica
     async def register(request):
         spec = await unpickle(request)  # runs the client's code: see the module docstring
         name = spec["name"]
-        p = Pipeline(name, rebind(spec["node"], source))
+        sinks = spec.get("sinks") or []
+        p = Pipeline(name, rebind(spec["node"], source), sinks)
         p.task = asyncio.ensure_future(p.run())
         # Swapped in before any await, so a registration that overlaps this one replaces this one.
         old, pipelines[name] = pipelines.get(name), p
         telemetry.report_pipeline_registered(p.node, replaced=old is not None)
+        if sinks:
+            telemetry.report_sinks(sinks, server=True)
         await end(old)  # registering a name again replaces it
         return web.json_response(p.info())
 
