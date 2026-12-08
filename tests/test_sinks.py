@@ -24,7 +24,8 @@ def trial_row(task, trial, step, **values):
 class Recording(tp.Sink):
     def __init__(self, finals_only=True):
         self.finals_only = finals_only
-        self.batches, self.closes, self.opened, self.done = [], [], None, False
+        self.batches, self.closes, self.done = [], [], False
+        self.opened: tuple = ()  # (schema, pipeline) once opened
 
     async def open(self, schema, pipeline):
         self.opened = (schema, pipeline)
@@ -290,6 +291,6 @@ def test_registered_pipeline_writes_to_its_sinks(tmp_path):
         (info,) = client.pipelines()
         assert info["sinks"] == [{"sink": "file", "rows": 1, "errors": 0, "error": None}]
         with pytest.raises(TypeError, match="not a sink"):
-            client.register(name="bad", pipeline=upper, sinks=[print])
+            client.register(name="bad", pipeline=upper, sinks=[print])  # ty: ignore[invalid-argument-type]
     finally:
         srv.stop()
