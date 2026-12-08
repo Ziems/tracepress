@@ -15,6 +15,7 @@ from typing import Any
 
 from typing_extensions import Self
 
+from .. import telemetry
 from ..operators import supersedes
 from ..rows import Closed, Event, Key, Row, RowAdded, RowUpdated
 from ..schema import Schema
@@ -113,6 +114,7 @@ class SinkWriter:
         await self.flush()
         for state in self.states:
             await self._guard(state, state.sink.close())
+        telemetry.report_sinks_closed(self.states)
 
     async def send(self, event: Event) -> None:
         if isinstance(event, Closed):

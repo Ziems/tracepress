@@ -10,18 +10,25 @@ one-time notice.
 
 - `run_completed`: one per run. A run that only reads a source (no operators, no LM calls),
   such as counting a table's rows, sends nothing unless it fails.
+- `run_progress`: every 5 minutes while a run is still going and has made LM calls since the
+  last event, so a live pipeline's usage arrives as it happens. Each event carries only the
+  counts since the one before it, and `run_completed` carries the rest. A run's totals are the
+  sum over its events, which share a random `run_id`.
 - `optimize_completed`: one per `table.optimize(...)`. The runs it makes while trying prompts
   don't send their own events.
 - `server_started`: when `tracepress serve` (or `serve_in_thread`) starts.
 - `pipeline_registered`: each time a client registers a pipeline on a server. A registered
-  pipeline also sends its `run_completed` when it stops.
+  pipeline sends `run_progress` while it runs, and its `run_completed` when it stops.
 - `sinks_used`: each time a pipeline starts writing to sinks, with `table.to(...)` or on a server.
+- `sinks_closed`: when those sinks close, with how many rows they wrote and how many writes failed.
 
 ## What is sent
 
 - TracePress, DSPy and Python versions, and the OS name.
-- Whether the run succeeded. On failure, the exception class name is sent, but only for
-  built-in, TracePress, DSPy or litellm exceptions. Anything else is sent as `"other"`.
+- How the run ended: `completed`, `failed`, or `stopped` (cancelled or interrupted, which is
+  how a live run ends; it doesn't count as a failure). On failure, the exception class name is
+  sent, but only for built-in, TracePress, DSPy or litellm exceptions. Anything else is sent as
+  `"other"`. Whether the run was a server's registered pipeline.
 - Duration, and counts of LM calls, errors, retries and tokens.
   Token counts include the prompt and completion tokens of calls answered from DSPy's disk
   cache (`cached_prompt_tokens`, `cached_completion_tokens`), overall and per model.
@@ -37,8 +44,9 @@ one-time notice.
 - For the server: whether it listens only on this machine, whether it uses a token, keeps a
   limited history or has a default model, and each registered pipeline's operator counts.
   Never the address or the pipeline's code.
-- For sinks: how many of each kind (`otlp`, or `custom` for your own) and whether they run on a
-  server. Never the endpoint, headers or column names.
+- For sinks: how many of each kind (`otlp`, or `custom` for your own), whether they run on a
+  server, and when they close, how many rows they wrote and how many writes failed. Never the
+  endpoint, headers, column names or error messages.
 - A random install id, kept in `~/.config/tracepress/telemetry.json`. It isn't derived from
   your machine; delete the file to reset it.
 
