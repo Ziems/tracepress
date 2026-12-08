@@ -286,6 +286,8 @@ def test_server_reports_start_registration_and_its_source(sent):
     assert first["ops"] == {"lm_map": 1} and not first["replaced"] and second["replaced"]
     runs = _events(sent, "run_completed")
     assert runs and all(r["sources"] == ["server"] for r in runs)  # each pipeline reports when it stops
+    # Stopping a live pipeline is how it ends, not a failure.
+    assert all(r["server"] and r["ok"] and r["ended"] == "stopped" and r["error_type"] is None for r in runs)
 
 
 def test_sinks_report_their_kinds_not_their_endpoints(sent):
@@ -309,3 +311,73 @@ def test_finished_sends_are_forgotten(sent):
         _wait()
     assert len(sent) == 5
     assert len(telemetry._pending) == 1  # only the latest; the rest finished before it started
+
+
+def test_local_runs_are_not_server_runs(sent):
+    secret_table().collect()
+    _wait()
+    (run,) = _events(sent, "run_completed")
+    assert not run["server"] and run["ended"] == "completed" and run["run_id"] and run["progress_events"] == 0
+
+
+def test_a_stopped_run_is_not_a_failure(sent):
+    stats = RunStats()
+    stats.record(dspy.LM("openai/gpt-5"), "lm_map", 1.0, 10, 5, ok=True, cached=False)
+    telemetry.report(stats, [], error=KeyboardInterrupt())
+    telemetry.report(stats, [], error=ValueError("boom"))
+    _wait()
+    stopped, failed = _events(sent, "run_completed")
+    assert stopped["ok"] and stopped["ended"] == "stopped" and stopped["error_type"] is None
+    assert not failed["ok"] and failed["ended"] == "failed" and failed["error_type"] == "ValueError"
+
+
+def test_long_runs_report_progress_and_the_events_add_up(sent, monkeypatch):
+    import time
+
+    monkeypatch.setenv("TRACEPRESS_TELEMETRY_PROGRESS_S", "0.01")
+
+    def slow(fields):
+        time.sleep(0.03)
+        return {"out": "x"}
+
+    rows = [tp.Row((("task", f"t{i}"),), {"text": "hi"}) for i in range(8)]
+    tp.from_rows(rows).lm_map("text -> out", lm=FuncLM(slow)).collect(max_concurrency=1)
+    _wait()
+    progress, (done,) = _events(sent, "run_progress"), _events(sent, "run_completed")
+    assert progress and done["progress_events"] == len(progress)
+    assert {p["run_id"] for p in progress} == {done["run_id"]}
+    assert all("ok" not in p and "ended" not in p and p["calls"] > 0 for p in progress)
+    events = [*progress, done]
+    assert sum(e["calls"] for e in events) == 8
+    assert sum(e["prompt_tokens"] for e in events) == 8 and sum(e["completion_tokens"] for e in events) == 8
+    assert sum(m["calls"] for e in events for m in e["models"]) == 8
+    assert done["primary_model"] == "custom:custom"  # over the whole run, though its last share may be small
+
+
+def test_idle_runs_send_no_progress(sent, monkeypatch):
+    import asyncio
+
+    monkeypatch.setenv("TRACEPRESS_TELEMETRY_PROGRESS_S", "0.01")
+    stats = RunStats()
+    report = telemetry.RunReport(stats, [])
+
+    async def idle():
+        beat = asyncio.ensure_future(report.heartbeat())
+        await asyncio.sleep(0.05)
+        beat.cancel()
+
+    asyncio.run(idle())
+    _wait()
+    assert not _events(sent, "run_progress")
+
+
+def test_sinks_report_rows_written_when_they_close(sent):
+    from test_sinks import Broken, Recording, trial_row
+
+    rows = [trial_row("t", "a", 1), trial_row("t", "b", 1)]
+    with pytest.raises(tp.sinks.SinkError):
+        tp.from_rows(rows).to(Recording(), Broken())
+    _wait()
+    (closed,) = _events(sent, "sinks_closed")
+    assert closed["sinks"] == {"custom": 2} and closed["failed"] == {"custom": 1}
+    assert closed["rows_written"] == 2 and closed["write_errors"] == 1 and not closed["server"]

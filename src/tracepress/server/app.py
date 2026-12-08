@@ -123,13 +123,8 @@ class Pipeline:
 
     async def run(self) -> None:
         try:
-            async with self.writer or contextlib.nullcontext():
-                async for event in runtime.stream_events(self.node):
-                    if isinstance(event, (RowAdded, RowUpdated)):
-                        self.rows[event.row.key] = event.row
-                    self.send(encode(event))
-                    if self.writer is not None:
-                        await self.writer.send(event)
+            with telemetry.on_server():
+                await self._run()
             self.status = "finished"
         except asyncio.CancelledError:
             self.status = "stopped"
@@ -140,6 +135,15 @@ class Pipeline:
             self.send({"kind": "error", "error": repr(e)})
         finally:
             self.send(None)  # ends every listener's stream
+
+    async def _run(self) -> None:
+        async with self.writer or contextlib.nullcontext():
+            async for event in runtime.stream_events(self.node):
+                if isinstance(event, (RowAdded, RowUpdated)):
+                    self.rows[event.row.key] = event.row
+                self.send(encode(event))
+                if self.writer is not None:
+                    await self.writer.send(event)
 
     def info(self) -> dict[str, Any]:
         info = {"name": self.name, "status": self.status, "error": self.error, "rows": len(self.rows)}

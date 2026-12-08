@@ -114,7 +114,9 @@ async def run_async(
         coros.append(sink.consume(queue))
 
     last_run = executor.stats  # already, so a live run's progress can be read
+    report = telemetry.RunReport(executor.stats, nodes, ops, lineage)
     tasks = [asyncio.ensure_future(c) for c in coros]
+    beat = asyncio.ensure_future(report.heartbeat())  # usage of a long or live run, as it happens
     # Operators fail this to stop the run at once, e.g. on an error every call will hit.
     executor.stop = stop = asyncio.get_running_loop().create_future()
     work = asyncio.gather(*tasks)  # fails with the first task that fails
@@ -131,12 +133,12 @@ async def run_async(
     finally:
         # A run that ended early must not leave LM calls running, in a loop that may live on.
         spawned = [task for op in ops.values() for task in op.cancel()]
-        for task in [*tasks, stop]:
+        for task in [*tasks, stop, beat]:
             task.cancel()
         executor.stats.conclude(error)
         last_run = executor.stats
-        telemetry.report(executor.stats, nodes, ops, error, lineage)
-        await asyncio.gather(*tasks, *spawned, return_exceptions=True)  # sources release what they hold
+        report.completed(error)
+        await asyncio.gather(*tasks, *spawned, beat, return_exceptions=True)  # sources release what they hold
     return [sink.result() for sink in sinks]
 
 
