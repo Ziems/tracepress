@@ -160,6 +160,12 @@ uv sync
 uv run pytest
 ```
 
+## Contributing
+
+Bug reports, fixes and new adapters are welcome. See
+[CONTRIBUTING.md](https://github.com/Ziems/tracepress/blob/main/CONTRIBUTING.md) to set up and
+open a pull request.
+
 ## Acknowledgements
 
 This project is inspired by similar work applying map reduce to agent traces.
