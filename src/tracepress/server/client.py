@@ -25,6 +25,7 @@ from .protocol import decode, encode
 
 if TYPE_CHECKING:
     from ..plan import Table
+    from ..sinks.base import Sink
 
 
 class RemoteSource(Adapter):
@@ -183,22 +184,32 @@ class Client:
 
     # --- Pipelines --------------------------------------------------------------------
 
-    def register(self, name: str, pipeline: Table) -> dict[str, Any]:
+    def register(self, name: str, pipeline: Table, sinks: Iterable[Sink] = ()) -> dict[str, Any]:
         """Run `pipeline` on the server continuously, under `name`. Registering a name again replaces it.
+
+        `sinks` (e.g. `[tp.sinks.otlp("http://collector:4318")]`) are written to by the server,
+        so their addresses are as the server sees them. `pipelines()` reports each sink's rows
+        and errors.
 
         The pipeline is pickled with its code, so the server runs it as written. Functions it
         uses that live in your own modules must be importable on the server too.
         """
         import cloudpickle
 
-        blob = cloudpickle.dumps({"name": name, "node": pipeline._node})
+        from ..sinks.base import Sink
+
+        sinks = list(sinks)
+        for sink in sinks:
+            if not isinstance(sink, Sink):
+                raise TypeError(f"not a sink: {sink!r}; use one from tp.sinks, or subclass tp.Sink")
+        blob = cloudpickle.dumps({"name": name, "node": pipeline._node, "sinks": sinks})
         return json.loads(self._request("POST", "/register", blob, "application/octet-stream"))
 
     def unregister(self, name: str) -> None:
         self._request("DELETE", f"/pipelines/{_quote(name)}")
 
     def pipelines(self) -> list[dict[str, Any]]:
-        """Registered pipelines: name, status (running, finished, failed or stopped) and rows so far."""
+        """Registered pipelines: name, status (running, finished, failed or stopped), rows so far and sink stats."""
         return json.loads(self._request("GET", "/pipelines"))
 
     async def listen(self, name: str, from_start: bool = False) -> AsyncIterator[ServerEvent]:

@@ -112,6 +112,18 @@ for step in run.inputs():
 Reruns come from the cache, so changing one prompt and running again only pays for the calls
 that changed.
 
+## Send the results somewhere
+
+Any table you can `collect()` you can also send to a sink. This writes one evaluation per trial
+to an OpenTelemetry collector, so Grafana, Langfuse or Phoenix can show it:
+
+```python
+per_trial.to(tp.sinks.otlp("http://localhost:4318", label="failure_mode", explanation="summary"))
+```
+
+For traces that came from OpenTelemetry, each result sits inside the trace it's about. See
+[Send results to Grafana](/cookbooks/export).
+
 ## Next steps
 
 <CardGroup cols={2}>
@@ -126,5 +138,8 @@ that changed.
   </Card>
   <Card title="Why did my runs fail?" icon="bug" href="/cookbooks/failure-modes">
     The full failure-modes recipe.
+  </Card>
+  <Card title="Send results to Grafana" icon="chart-line" href="/cookbooks/export">
+    Results next to your traces, as they're produced.
   </Card>
 </CardGroup>

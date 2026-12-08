@@ -13,8 +13,10 @@ hundreds of runs in a few lines of Python. Point it at trajectories and ask, for
 - *Which commands break most often?*
 - *What is this agent doing right now, and is it stuck?*
 - *When are my users frustrated and what is causing it?*
+- *How are my agents doing right now?* With the results in Grafana, next to the traces.
 
-The same pipeline runs on a finished batch or a live stream. It's built on [DSPy](https://dspy.ai).
+The same pipeline runs on a finished batch or a live stream, and its results come back to you
+or go to a sink such as Grafana. It's built on [DSPy](https://dspy.ai).
 
 ## Next steps
 
@@ -30,5 +32,8 @@ The same pipeline runs on a finished batch or a live stream. It's built on [DSPy
   </Card>
   <Card title="Cookbooks" icon="book-open" href="/cookbooks/failure-modes">
     Recipes for failure modes, frustration and live monitoring.
+  </Card>
+  <Card title="Send results to Grafana" icon="chart-line" href="/cookbooks/export">
+    Results in Grafana, Langfuse or any OpenTelemetry backend.
   </Card>
 </CardGroup>

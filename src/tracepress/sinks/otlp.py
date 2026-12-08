@@ -1,0 +1,284 @@
+"""Send results to any OpenTelemetry backend: `tp.sinks.otlp("http://localhost:4318")`.
+
+Each row becomes a span (and a log record) that follows the GenAI evaluation conventions:
+`gen_ai.evaluation.name`, plus `gen_ai.evaluation.score.value`, `.score.label` and
+`.explanation` from the columns you name. Every other column rides along as `tracepress.<column>`.
+
+When a row comes from OpenTelemetry traces, its span joins the agent's own trace (the same trace
+id, under the step's span when there is one), so Grafana Tempo, Langfuse or Phoenix show the
+result inside the trace it's about. Rows from other sources get a stable trace id of their own,
+one per trace, trial, trajectory or session.
+
+Requests are OTLP/HTTP JSON, so this works with Grafana Alloy, the OpenTelemetry Collector,
+Grafana Cloud, Langfuse, Phoenix, Datadog, Honeycomb and anything else that takes OTLP/HTTP.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import json
+import os
+import re
+import time
+import urllib.parse
+from collections.abc import Iterable
+from typing import Any
+
+from ..operators import _plain
+from ..rows import Row
+from ..schema import Schema
+from .base import Sink
+
+HEX32 = re.compile(r"^[0-9a-f]{32}$")
+HEX16 = re.compile(r"^[0-9a-f]{16}$")
+TRACE_LEVELS = ("trace", "trial", "trajectory", "session")  # a row's "trace" in each source
+SIGNALS = ("traces", "logs")
+
+
+def _version() -> str:
+    from importlib.metadata import PackageNotFoundError, version
+
+    try:
+        return version("tracepress")
+    except PackageNotFoundError:
+        return "unknown"
+
+
+def _env_headers(raw: str | None) -> dict[str, str]:
+    """`OTEL_EXPORTER_OTLP_HEADERS`: `key=value,key2=value2`, values URL-encoded."""
+    headers = {}
+    for pair in (raw or "").split(","):
+        if "=" in pair:
+            key, value = pair.split("=", 1)
+            headers[key.strip()] = urllib.parse.unquote(value.strip())
+    return headers
+
+
+def _value(value: Any, limit: int) -> dict[str, Any]:
+    """A column value as an OTLP AnyValue. Lists and dicts become JSON text."""
+    if isinstance(value, bool):
+        return {"boolValue": value}
+    if isinstance(value, int):
+        return {"intValue": str(value)}
+    if isinstance(value, float):
+        return {"doubleValue": value}
+    text = value if isinstance(value, str) else json.dumps(value, default=str)
+    if len(text) > limit:
+        text = text[: limit - 1] + "…"
+    return {"stringValue": text}
+
+
+def _attrs(pairs: Iterable[tuple[str, Any]], limit: int) -> list[dict[str, Any]]:
+    return [{"key": k, "value": _value(v, limit)} for k, v in pairs if v is not None]
+
+
+def _hash(*parts: Any, size: int) -> str:
+    return hashlib.sha256(json.dumps(parts, default=str).encode()).hexdigest()[:size]
+
+
+class OTLPSink(Sink):
+    """Rows as OTLP spans and log records. See the module docstring; build with `tp.sinks.otlp`."""
+
+    def __init__(
+        self,
+        endpoint: str | None = None,
+        *,
+        headers: dict[str, str] | None = None,
+        name: str | None = None,
+        score: str | None = None,
+        label: str | None = None,
+        explanation: str | None = None,
+        signals: Iterable[str] = SIGNALS,
+        service_name: str = "tracepress",
+        max_chars: int = 8192,
+        timeout: float = 10.0,
+        retries: int = 3,
+    ):
+        endpoint = endpoint or os.environ.get("OTEL_EXPORTER_OTLP_ENDPOINT") or "http://localhost:4318"
+        self.endpoint = endpoint.rstrip("/").removesuffix("/v1/traces").removesuffix("/v1/logs")
+        self.headers = {**_env_headers(os.environ.get("OTEL_EXPORTER_OTLP_HEADERS")), **(headers or {})}
+        self.signals = tuple(signals)
+        unknown = set(self.signals) - set(SIGNALS)
+        if unknown or not self.signals:
+            raise ValueError(f"otlp sink: signals must be some of {SIGNALS}, got {self.signals}")
+        self.name, self.score, self.label, self.explanation = name, score, label, explanation
+        self.service_name, self.max_chars = service_name, max_chars
+        self.timeout, self.retries = timeout, retries
+        self._session = None
+        self._eval_name = name or "tracepress"
+
+    @property
+    def kind(self) -> str:
+        return "otlp"
+
+    def __getstate__(self):  # shipped to a server by `register`: never an open session
+        return {**self.__dict__, "_session": None}
+
+    async def open(self, schema: Schema, pipeline: str | None) -> None:
+        import aiohttp
+
+        named = [c for c in (self.score, self.label, self.explanation) if c]
+        schema.require(named, "otlp sink")
+        self._eval_name = self.name or pipeline or "tracepress"
+        self._session = aiohttp.ClientSession(
+            headers={"Content-Type": "application/json", **self.headers},
+            timeout=aiohttp.ClientTimeout(total=self.timeout),
+        )
+
+    async def close(self) -> None:
+        if self._session is not None:
+            await self._session.close()
+            self._session = None
+
+    async def write(self, rows: list[Row]) -> None:
+        now = str(time.time_ns())
+        records = [self.record(row) for row in rows]
+        resource = {"attributes": _attrs([("service.name", self.service_name)], self.max_chars)}
+        scope = {"name": "tracepress", "version": _version()}
+        if "traces" in self.signals:
+            spans = [self._span(r, now) for r in records]
+            body = {"resourceSpans": [{"resource": resource, "scopeSpans": [{"scope": scope, "spans": spans}]}]}
+            await self._post("/v1/traces", body)
+        if "logs" in self.signals:
+            logs = [self._log(r, now) for r in records]
+            body = {"resourceLogs": [{"resource": resource, "scopeLogs": [{"scope": scope, "logRecords": logs}]}]}
+            await self._post("/v1/logs", body)
+
+    # --- One row ------------------------------------------------------------------------
+
+    def record(self, row: Row) -> dict[str, Any]:
+        """What a row exports as: its ids and attributes, shared by its span and its log record."""
+        values = json.loads(json.dumps(_plain(row.values), default=str))
+        trace_id, parent = self._ids(row)
+        attrs: list[tuple[str, Any]] = [("gen_ai.evaluation.name", self._eval_name)]
+        evaluation: list[tuple[str, Any]] = []
+        if self.score:
+            score = values.get(self.score)
+            if isinstance(score, (bool, int, float)):
+                evaluation.append(("gen_ai.evaluation.score.value", float(score)))
+        if self.label and values.get(self.label) is not None:
+            evaluation.append(("gen_ai.evaluation.score.label", str(values[self.label])))
+        if self.explanation and values.get(self.explanation) is not None:
+            evaluation.append(("gen_ai.evaluation.explanation", str(values[self.explanation])))
+        attrs += evaluation
+        attrs += [(f"tracepress.key.{level}", ident) for level, ident in row.key]
+        attrs += [(f"tracepress.{name}", value) for name, value in values.items()]
+        return {
+            "trace_id": trace_id,
+            "span_id": _hash(self._eval_name, row.key, size=16),
+            "parent": parent,
+            "attrs": attrs,
+            "evaluation": [("gen_ai.evaluation.name", self._eval_name), *evaluation],
+            "body": {**{level: ident for level, ident in row.key}, **values},
+        }
+
+    def _ids(self, row: Row) -> tuple[str, str | None]:
+        """The row's trace id, and the span to hang its span under (when it came from OTel)."""
+        traced = str(row.get("trace", "") or row.get("trace_id", "")).lower()
+        if HEX32.match(traced):
+            parent = str(row.get("span_id", "") or "").lower()
+            return traced, parent if HEX16.match(parent) else None
+        # Not from OTel: one stable trace per trace, trial, trajectory or session.
+        prefix = row.key
+        for i, (level, _) in enumerate(row.key):
+            if level in TRACE_LEVELS:
+                prefix = row.key[: i + 1]
+                break
+        return _hash(prefix, size=32), None
+
+    def _span(self, record: dict[str, Any], now: str) -> dict[str, Any]:
+        span = {
+            "traceId": record["trace_id"],
+            "spanId": record["span_id"],
+            "name": f"evaluate {self._eval_name}",
+            "kind": 1,
+            "startTimeUnixNano": now,
+            "endTimeUnixNano": now,
+            "attributes": _attrs(record["attrs"], self.max_chars),
+            "status": {"code": 1},
+        }
+        if record["parent"]:
+            span["parentSpanId"] = record["parent"]
+        if len(record["evaluation"]) > 1:  # the result as the conventions' event, for backends that read it
+            span["events"] = [
+                {
+                    "timeUnixNano": now,
+                    "name": "gen_ai.evaluation.result",
+                    "attributes": _attrs(record["evaluation"], self.max_chars),
+                }
+            ]
+        return span
+
+    def _log(self, record: dict[str, Any], now: str) -> dict[str, Any]:
+        return {
+            "timeUnixNano": now,
+            "observedTimeUnixNano": now,
+            "severityNumber": 9,
+            "severityText": "INFO",
+            "eventName": "gen_ai.evaluation.result",
+            "body": {"stringValue": json.dumps(record["body"], default=str)},
+            "attributes": _attrs(record["attrs"], self.max_chars),
+            "traceId": record["trace_id"],
+            "spanId": record["span_id"],
+        }
+
+    async def _post(self, path: str, body: dict[str, Any]) -> None:
+        import aiohttp
+
+        if self._session is None:
+            raise RuntimeError("otlp sink: write() before open()")
+        url, data = self.endpoint + path, json.dumps(body)
+        for attempt in range(self.retries + 1):
+            try:
+                async with self._session.post(url, data=data) as resp:
+                    if resp.status < 300:
+                        return
+                    text = (await resp.text())[:300]
+                    if resp.status not in (408, 429) and resp.status < 500:
+                        raise ValueError(f"{url} said {resp.status}: {text}")  # retrying won't help
+                    problem: Exception = RuntimeError(f"{url} said {resp.status}: {text}")
+            except (aiohttp.ClientError, asyncio.TimeoutError) as e:
+                problem = e
+            if attempt < self.retries:
+                await asyncio.sleep(0.5 * 2**attempt)
+        raise problem
+
+
+def otlp(
+    endpoint: str | None = None,
+    *,
+    headers: dict[str, str] | None = None,
+    name: str | None = None,
+    score: str | None = None,
+    label: str | None = None,
+    explanation: str | None = None,
+    signals: Iterable[str] = SIGNALS,
+    service_name: str = "tracepress",
+    max_chars: int = 8192,
+    timeout: float = 10.0,
+    retries: int = 3,
+) -> OTLPSink:
+    """A sink that sends rows to an OTLP/HTTP endpoint as evaluation spans and log records.
+
+    - `endpoint`: the collector's base URL, default `OTEL_EXPORTER_OTLP_ENDPOINT` or
+      `http://localhost:4318`. `/v1/traces` and `/v1/logs` are added.
+    - `headers`: e.g. auth for Grafana Cloud or Langfuse, merged over `OTEL_EXPORTER_OTLP_HEADERS`.
+    - `name`: the evaluation's name; defaults to the registered pipeline's name, or "tracepress".
+    - `score`, `label`, `explanation`: the columns that hold the result's number, its category
+      and why, exported under the GenAI evaluation conventions. All optional.
+    - `signals`: `("traces", "logs")` by default; pass one to send only that.
+    """
+    return OTLPSink(
+        endpoint,
+        headers=headers,
+        name=name,
+        score=score,
+        label=label,
+        explanation=explanation,
+        signals=signals,
+        service_name=service_name,
+        max_chars=max_chars,
+        timeout=timeout,
+        retries=retries,
+    )

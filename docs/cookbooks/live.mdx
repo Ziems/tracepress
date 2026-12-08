@@ -84,7 +84,11 @@ async for e in tp.connect("localhost:7700").listen("frustration"):
 ```
 
 A pipeline registered later catches up on the stream so far, and registering a name again
-replaces it.
+replaces it. Its sinks catch up too, so they send those rows again; `--retain 0` keeps no history.
+
+To send results to Grafana, Langfuse or another OpenTelemetry backend instead of listening for
+them yourself, pass sinks: `client.register(..., sinks=[tp.sinks.otlp("http://collector:4318")])`.
+See [Send results to Grafana](/cookbooks/export).
 
 <Warning>
 Registering ships the pipeline's code (pickled), so the server runs what clients send. It
@@ -94,6 +98,9 @@ listens on localhost by default; any other `--host` needs `--token`.
 ## Next steps
 
 <CardGroup cols={2}>
+  <Card title="Send results to Grafana" icon="chart-line" href="/cookbooks/export">
+    Write results to any OpenTelemetry backend as they're produced.
+  </Card>
   <Card title="CLI" icon="terminal" href="/reference/cli">
     Every `tracepress serve` option.
   </Card>

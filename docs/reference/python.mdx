@@ -99,6 +99,7 @@ how reduce inputs bind.
 | `await acollect(...)` | `collect` inside an event loop, such as Jupyter. |
 | `to_pandas()` | `collect` as a DataFrame. |
 | `events()` | Async iterator over every output event: provisional rows, final rows and `tp.Closed`. |
+| `to(*sinks, name=None)` / `await ato(...)` | Runs the plan and writes rows to [sinks](#sinks) as they're produced. Returns per-sink stats; raises `tp.sinks.SinkError` if a write failed. |
 | `tp.collect(*tables)` / `await tp.acollect(*tables)` | Runs several tables in one pass; shared upstream work runs once. |
 
 ### Tuning and what-if
@@ -133,10 +134,37 @@ A client for a server started with [`tracepress serve`](/reference/cli). `token`
 | `stream(source, tables=None)` | Streams a source's events to the server in the background. `.wait()` blocks until a bounded source is sent; `.stop()` stops early. |
 | `push(rows, table)` | Sends rows (or events such as `tp.Closed(prefix)`) into one table. |
 | `source` | The server's stream, to build pipelines on. |
-| `register(name, pipeline)` | Runs a pipeline on the server continuously. Registering a name again replaces it. |
+| `register(name, pipeline, sinks=())` | Runs a pipeline on the server continuously, writing to `sinks` if given. Registering a name again replaces it. |
 | `unregister(name)` | Stops and removes a pipeline. |
-| `pipelines()` | Registered pipelines with their status and rows so far. |
+| `pipelines()` | Registered pipelines with their status, rows so far and, per sink, rows written and errors. |
 | `listen(name, from_start=False)` | Async iterator over a pipeline's events, each with `kind` (`"added"`, `"updated"` or `"closed"`) and `row`. |
+
+## Sinks
+
+Where a pipeline's rows go: `table.to(sink)`, or `client.register(..., sinks=[sink])`. See
+[Send results to Grafana](/cookbooks/export).
+
+### `tp.sinks.otlp(endpoint=None, *, headers=None, name=None, score=None, label=None, explanation=None, signals=("traces", "logs"))`
+
+Sends each final row to an OTLP/HTTP endpoint as a span and a log record, following the GenAI
+evaluation conventions.
+
+| Argument | |
+|---|---|
+| `endpoint` | The collector's base URL. Default `$OTEL_EXPORTER_OTLP_ENDPOINT`, else `http://localhost:4318`. |
+| `headers` | Extra request headers, e.g. auth. Merged over `$OTEL_EXPORTER_OTLP_HEADERS`. |
+| `name` | `gen_ai.evaluation.name`. Defaults to the registered pipeline's name, else `"tracepress"`. |
+| `score`, `label`, `explanation` | Columns exported as `gen_ai.evaluation.score.value`, `.score.label` and `.explanation`. |
+| `signals` | `("traces", "logs")`, or just one of them. |
+
+Other columns become `tracepress.<column>` attributes, and key levels become `tracepress.key.<level>`.
+Rows keyed by an OpenTelemetry trace id join that trace, under the row's `span_id` when it has one.
+
+### `tp.Sink`
+
+The base class for your own sinks. Implement `async write(rows)`. You can also override
+`async open(schema, pipeline)`, `async closed(prefix)` and `async close()`. Set
+`finals_only = False` to receive provisional rows too, and upsert them by `row.key`.
 
 ## Built-in pipelines
 

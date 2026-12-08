@@ -1,0 +1,172 @@
+---
+title: Send results to Grafana
+description: "Write pipeline results to Grafana, Langfuse or any OpenTelemetry backend, next to the traces they're about."
+---
+
+Sources bring traces into a pipeline. Sinks take its results somewhere else. `tp.sinks.otlp()`
+sends each result as OpenTelemetry, so it works with Grafana (Tempo, Loki), Langfuse, Phoenix,
+Datadog, Honeycomb and anything else that accepts OTLP/HTTP.
+
+```python
+import tracepress as tp
+
+tp.configure(lm="openrouter:openai/gpt-6-luna")
+src = tp.read.otel("traces.jsonl")
+
+verdicts = src.steps.group_by("trace").lm_reduce(
+    "step -> verdict, why, score: float",
+    instructions="Did this agent run succeed? `verdict` is success, partial or failure; "
+                 "`score` is 0 to 1; `why` is one sentence.")
+
+verdicts.to(tp.sinks.otlp("http://localhost:4318", score="score", label="verdict", explanation="why"))
+```
+
+Each row becomes:
+- **A span** named `evaluate <name>`, with the GenAI evaluation attributes:
+  `gen_ai.evaluation.name`, `gen_ai.evaluation.score.value`, `.score.label` and `.explanation`,
+  read from the columns you name. Other columns ride along as `tracepress.<column>`.
+- **A log record** with the same attributes and the row as JSON, linked to the span.
+
+Only final rows are sent. A provisional row from `emit="update"` waits until its group closes.
+
+## Results inside the agent's own trace
+
+Rows from OpenTelemetry sources are keyed by the agent's trace id. Their spans join that trace,
+under the step's span when the row has a `span_id`. In Grafana, open an agent trace in Tempo and
+the evaluation is in it. In Loki, each result links back to the trace.
+
+Rows from other sources (Harbor, ATIF, Claude Code, Codex) get a stable trace id of their own,
+one per trial, trajectory or session. All the results about one run land together.
+
+## Keep it running on a server
+
+Give `register` the sinks, and the server writes every new result as it arrives:
+
+```python
+client = tp.connect("localhost:7700")
+client.stream(tp.watch.otlp())                     # agents export here, as well as to Grafana
+
+live = client.source
+stuck = live.steps.group_by("trace").lm_fold(
+    "progress, source, message, tool_calls: list[dict] -> progress, stuck: bool, concern")
+client.register(name="stuck-monitor", pipeline=stuck,
+                sinks=[tp.sinks.otlp("http://alloy:4318", score="stuck", explanation="concern")])
+
+client.pipelines()   # [{"name": "stuck-monitor", ..., "sinks": [{"sink": "otlp", "rows": 12, "errors": 0, ...}]}]
+```
+
+The server sends the requests, so the endpoint is as the server sees it. The sink's name defaults to
+the pipeline's (`gen_ai.evaluation.name = "stuck-monitor"`).
+
+## Endpoints and auth
+
+The endpoint defaults to `$OTEL_EXPORTER_OTLP_ENDPOINT`, then `http://localhost:4318`. Headers come
+from `$OTEL_EXPORTER_OTLP_HEADERS` and `headers=`:
+
+```python
+# Grafana Cloud: the OTLP endpoint and instance id/token from your stack's OpenTelemetry page
+tp.sinks.otlp("https://otlp-gateway-prod-us-east-0.grafana.net/otlp",
+              headers={"Authorization": "Basic <base64 of instance-id:token>"})
+
+# Langfuse: public/secret key as basic auth
+tp.sinks.otlp("https://cloud.langfuse.com/api/public/otel",
+              headers={"Authorization": "Basic <base64 of pk:sk>"}, signals=("traces",))
+```
+
+`signals=("traces",)` or `("logs",)` sends only one kind. A failed request is retried with backoff.
+`table.to(...)` raises `tp.sinks.SinkError` at the end if writes still failed. On a server, the
+pipeline keeps going and `pipelines()` reports the sink's errors.
+
+## Try it with Grafana
+
+[examples/grafana](https://github.com/Ziems/tracepress/tree/main/examples/grafana) runs Grafana
+(with Tempo, Loki and Prometheus) and a TracePress server with Docker Compose. Its script plays a
+few minutes of agent runs across three models and five tasks, and the provisioned dashboard
+fills in as they arrive:
+
+```bash
+cd examples/grafana && docker compose up -d --build && cd ../..
+uv run python examples/grafana/demo.py      # then open http://localhost:3000/d/tracepress
+```
+
+<img src="/images/grafana-dashboard.png" alt="The TracePress results dashboard in Grafana: healthy rate, verdicts over time, verdict mix, healthy rate by model, problems by task and the most common problems" />
+
+- **At a glance**: runs evaluated, healthy rate, looping and failed counts, and average score.
+- **Verdicts** over time and the overall mix.
+- **Where it goes wrong**: healthy rate by model, problems by task, the most common reasons.
+- **The agents themselves**: tool calls, LLM latency and tool error rates. These come from
+  Tempo's span metrics on the agents' own traces, so behaviour and verdicts sit side by side.
+- **Every result** in a table, and the problem runs in Tempo, each with the verdict inside.
+
+It needs no Grafana plugins. The result panels read the OTLP sink's spans and logs, and the agent
+panels read the span metrics Tempo derives from the agents' traces.
+
+## Build your own panels
+
+Loki keeps a log record's attributes as structured metadata, with dots turned into underscores.
+Tempo keeps them as span attributes:
+
+| The sink sends | Query it in Loki (LogQL) | Query it in Tempo (TraceQL) |
+|---|---|---|
+| `gen_ai.evaluation.name` | `gen_ai_evaluation_name` | `span.gen_ai.evaluation.name` |
+| `gen_ai.evaluation.score.label` | `gen_ai_evaluation_score_label` | `span.gen_ai.evaluation.score.label` |
+| `gen_ai.evaluation.score.value` | `gen_ai_evaluation_score_value` | `span.gen_ai.evaluation.score.value` |
+| `tracepress.<column>` | `tracepress_<column>` | `span.tracepress.<column>` |
+
+```text
+# Verdicts over time (LogQL, a time series)
+sum by (gen_ai_evaluation_score_label) (
+  count_over_time({service_name="tracepress"} | gen_ai_evaluation_name="trace-health" [$__interval]))
+
+# Average score (LogQL)
+avg(avg_over_time({service_name="tracepress"} | unwrap gen_ai_evaluation_score_value [$__interval]))
+
+# Runs that weren't healthy (TraceQL)
+{resource.service.name="tracepress" && span.gen_ai.evaluation.score.label != "healthy"}
+```
+
+Two Grafana details:
+- Loki can't list structured metadata values for a dashboard variable, but Tempo can: build
+  dropdowns from a Tempo attribute such as `tracepress.model`.
+- A Loki instant query grouped by a label (for a pie chart or bar gauge) needs the **Table**
+  format, and the panel needs to show every row (`reduceOptions.values: true`). Otherwise the
+  groups collapse into one value.
+
+The demo's [dashboard JSON](https://github.com/Ziems/tracepress/blob/main/examples/grafana/provisioning/tracepress-dashboard.json)
+is a starting point to copy.
+
+## Registering again sends again
+
+A pipeline registered on a server catches up on the stream so far, and so do its sinks. Register
+the same name again (say, after editing it) and the sinks export every earlier result a second
+time. If a pipeline only needs traffic from now on, start the server with `--retain 0`, which
+keeps no history.
+
+## Write your own sink
+
+Subclass `tp.Sink` and implement `write`:
+
+```python
+class Slack(tp.Sink):
+    async def write(self, rows):
+        for row in rows:
+            if row.stuck:
+                await post_to_slack(f"{row.trace}: {row.concern}")
+
+monitor.to(Slack())
+```
+
+`write` gets batches of new rows. `open(schema, pipeline)`, `closed(prefix)` (a group, such as a trace,
+has ended) and `close()` are optional. Set `finals_only = False` to get provisional rows too, and
+upsert them by `row.key`.
+
+## Next steps
+
+<CardGroup cols={2}>
+  <Card title="Live pipelines" icon="signal-stream" href="/cookbooks/live">
+    Run pipelines on traces as they arrive.
+  </Card>
+  <Card title="Python API" icon="code" href="/reference/python#sinks">
+    Every `tp.sinks.otlp` option.
+  </Card>
+</CardGroup>

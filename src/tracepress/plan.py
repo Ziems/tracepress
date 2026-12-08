@@ -5,6 +5,7 @@ Name checks happen here, at build time, so a typo in a signature fails before an
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
@@ -13,7 +14,7 @@ import dspy
 
 from . import lm as lm_config
 from . import operators as ops
-from . import runtime
+from . import runtime, telemetry
 from . import signatures as sigs
 from .rows import Key, Row
 from .schema import Schema
@@ -320,6 +321,31 @@ class Table:
 
     def to_pandas(self, max_concurrency: int | None = None):
         return rows_to_pandas(self.collect(max_concurrency))
+
+    def to(self, *sinks, max_concurrency: int | None = None, name: str | None = None) -> list[dict[str, Any]]:
+        """Run the plan and write its rows to sinks as they're produced: `table.to(tp.sinks.otlp())`.
+
+        On a live source it runs until interrupted. `name` labels the results (e.g. the OTLP
+        sink's evaluation name). Returns per-sink stats; raises `tp.sinks.SinkError` at the end if
+        any write failed, after the other sinks have had every row.
+        """
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            return asyncio.run(self.ato(*sinks, max_concurrency=max_concurrency, name=name))
+        raise RuntimeError("to() can't run inside an event loop (e.g. Jupyter); use `await table.ato(...)`")
+
+    async def ato(self, *sinks, max_concurrency: int | None = None, name: str | None = None) -> list[dict[str, Any]]:
+        from .sinks.base import SinkWriter
+
+        if not sinks:
+            raise ValueError("to(): pass at least one sink, e.g. tp.sinks.otlp()")
+        telemetry.report_sinks(sinks, server=False)
+        async with SinkWriter(list(sinks), self.schema, name) as writer:
+            async for event in self.events(max_concurrency):
+                await writer.send(event)
+        writer.raise_errors()
+        return writer.stats()
 
     # --- Tuning -------------------------------------------------------------------------
 

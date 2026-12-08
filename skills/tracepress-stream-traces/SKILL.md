@@ -153,6 +153,11 @@ For one-off analysis of finished runs, use the `tracepress-analyze-traces` skill
      group. Tables must be declared first: `client.stream(...)` does it, or `client.declare(schemas)`.
    - The server's own `--lm` (and its environment and `.env`) is the default LM for registered
      pipelines.
+   - To send results to Grafana, Langfuse or another OpenTelemetry backend, pass sinks rather
+     than writing a listener: `client.register(name=..., pipeline=..., sinks=[tp.sinks.otlp(endpoint,
+     score="col", label="col", explanation="col")])`. The server sends the requests, so the endpoint
+     is as the server sees it. Results join the agent's own trace when rows are keyed by OTel trace
+     id. `table.to(sink)` does the same without a server. Docs: `docs/cookbooks/export.mdx`.
 
 ## Pitfalls
 

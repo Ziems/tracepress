@@ -3,7 +3,8 @@
 Events: `run_completed` (one per run that does something: a run that only reads a source,
 with no operators and no LM calls, e.g. `len(src.table("steps").collect())`, sends nothing
 unless it fails), `optimize_completed` (one per `optimize()`; the runs
-it makes inside are not reported on their own), `server_started` and `pipeline_registered`.
+it makes inside are not reported on their own), `server_started`, `pipeline_registered` and
+`sinks_used`.
 
 What is sent: library and Python versions, the OS name, run outcome and duration, call,
 token counts (the tokens of responses DSPy's cache answered included), which gateways and models
@@ -345,6 +346,21 @@ def report_pipeline_registered(node: Node, *, replaced: bool) -> None:
             "ops": _op_counts(_walk([node])),
             "replaced": replaced,
             "pipelines": sorted({n.pipeline for n in _walk([node]) if n.pipeline}),
+        },
+    )
+
+
+SINKS = {"OTLPSink": "otlp"}  # built-in sinks; anyone else's is reported as "custom"
+
+
+def report_sinks(sinks, *, server: bool) -> None:
+    """A pipeline started writing to sinks: their kinds and where it runs, never their addresses."""
+    _emit(
+        "sinks_used",
+        lambda: {
+            **_common(),
+            "sinks": _count(SINKS.get(type(s).__name__, "custom") for s in sinks),
+            "server": server,
         },
     )
 

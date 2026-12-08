@@ -235,6 +235,10 @@ For live or streamed traces, use the `tracepress-stream-traces` skill instead.
    In Jupyter (or any running event loop), use `await tp.acollect(...)` / `await table.acollect()`.
    LM errors are skipped by default and counted in `errors`. Pass `on_error="raise"` to fail fast.
 
+   To put results in Grafana, Langfuse or another OpenTelemetry backend, use a sink rather than
+   writing an export loop: `table.to(tp.sinks.otlp(endpoint, label="col", explanation="col"))`.
+   Rows from OTel traces join the agent's own trace. See `docs/cookbooks/export.mdx`.
+
 6. **Dig into the results.** Every row keeps its full key, so you can trace any summary back to its
    steps.
 
