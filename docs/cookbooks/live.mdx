@@ -84,7 +84,7 @@ async for e in tp.connect("localhost:7700").listen("frustration"):
 ```
 
 A pipeline registered later catches up on the stream so far, and registering a name again
-replaces it. Its sinks catch up too, so they send those rows again; `--retain 0` keeps no history.
+replaces it.
 
 To send results to Grafana, Langfuse or another OpenTelemetry backend instead of listening for
 them yourself, pass sinks: `client.register(..., sinks=[tp.sinks.otlp("http://collector:4318")])`.
