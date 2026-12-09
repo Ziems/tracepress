@@ -25,44 +25,66 @@ GPT-6 Luna. Cold, those calls can't keep up with 60x, so warm the cache once (as
 model allows, about 15 minutes), and every replay after that is free and identical:
 
 ```bash
-uv run python stats.py ../../example_harbor_jobs/tb41_models/trials   # warms the cache, prints the scores
-uv run python live.py ../../example_harbor_jobs/tb41_models/trials    # replays with the cached verdicts
+uv run python live.py ../../example_harbor_jobs/tb41_models/trials --warm   # every LM call, into the cache
+uv run python live.py ../../example_harbor_jobs/tb41_models/trials          # replays with the cached verdicts
+uv run python stats.py ../../example_harbor_jobs/tb41_models/trials         # how good the warnings were
 ```
 
-`--limit 12` tries it on a dozen trials first.
+`--per-cell 1` tries it on a 50-trial sample first (one trial per model per task: about 4,600
+judge calls, $0.65 to warm). The dashboard shows the time picker's range (the last hour by default): widen it to see a
+replay that ended earlier. Before replaying again, start Grafana fresh with
+`docker compose up -d --force-recreate`, so two replays don't add up.
 
 ## The dashboard
 
-**The race.** Trials launched, running and finished; the pass rate and spend so far; a live
-leaderboard per model (pass rate, dollars per pass, early warnings); passes, running trials and
-spend over time.
+**Leaderboard.** Launched, running and finished; pass rate and spend so far, and spend on failed
+runs. Donuts of passed, failed and still running: all trials, and one per model. *Can you call it
+yet?*: each model's pass rate so far between its worst case (every unfinished trial fails) and
+best case (every one passes). Fast trials finish first, so the early leaderboard misleads; the
+ranges show when an order is settled. Pass rate over time shows the lead changing hands, and two
+Pareto frontiers plot each model's pass rate against its time and cost per trial, with a dashed
+line through the models no other beats on both; it redraws as results land.
 
-**Early warning.** Each alert as it fires (model, task, the step, and what the judge saw); how
-the warnings turned out as trials finish: caught (flagged, then failed), false alarm (flagged,
-then passed), missed and clean passes; precision and recall so far; and every flagged trial
-with its outcome.
+**Running now.** Every running trial with how long it's been going, its step count, and the
+judge's latest note on it. Stragglers rise to the top.
+
+**Tasks.** A task board (each model's pass rate on each task), a one-line summary of what each
+task asks, and per task a running summary of how runs are failing on it, rewritten as each
+failure lands.
+
+**Failure modes.** Each failed trial diagnosed from the judge's notes, its last steps and its
+error (claimed success with a wrong answer, gave up, ran out of time, looped, broke the
+environment, ...), as bars by model and a feed of one-line diagnoses.
+
+**Early warning.** Each alert as it fires, while the trial is still running; then, as trials
+finish, how often warnings came true (precision), how many failures were flagged (recall), and
+the counts of caught failures, false alarms and missed failures.
 
 ## How it works
 
-`live.py` is one TracePress run with four outputs, each sent to Grafana by the OTLP sink:
+`live.py` is one TracePress run with eight outputs, each sent to Grafana by the OTLP sink:
 
 | Output | What it is | Becomes |
 |---|---|---|
 | `trial_started` | a trial's first step | launched / running counts |
 | `trial_result` | `src.trials`, when each finishes | the leaderboard |
+| `frontier` | every model's point after each result, `explode`d from a running tally | the Pareto frontiers |
 | `early_warning` | an `lm_fold` over each trial's steps, `emit="update"` | the alert feed |
 | `warning_outcome` | the judge's final verdict joined to the trial's result | caught / missed / precision |
+| `task_summary` | an `lm_map` over each task's first step | what each task asks |
+| `failure` | an `lm_map` over each failed trial's judge notes and last steps | failure modes |
+| `task_story` | an `lm_reduce` over each task's failures, `emit="update"` | how runs fail per task |
 
 - `tp.replay(..., start=t0)` puts the steps and trials tables on one clock, so a trial's
   result lands right after its last step.
 - `LaunchedTogether` moves every trial to start at once (the five models ran on different
   days), keeping each trial's own timing.
-- `tp.to({...})` runs all four outputs in one pass: the judge's LM calls are made once, though
-  two outputs read them.
+- `tp.to({...})` runs every output in one pass: the judge's LM calls are made once, though
+  four outputs build on them.
 - `tp.sinks.otlp(..., updates=True)` sends the judge's running verdict after every step, as Loki
   log records; spans wait for the final version.
 
-`make_dashboard.py` writes `provisioning/dashboards/live-eval.json`; Grafana reloads it within
+`make_dashboard.py [models.json]` writes `provisioning/dashboards/live-eval.json`; Grafana reloads it within
 seconds of a change.
 
 ## Notes

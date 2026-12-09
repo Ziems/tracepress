@@ -8,9 +8,8 @@ against how the trial ended. With the LM cache warm from a live run, this costs 
 gives the same verdicts the dashboard showed.
 
 - caught: flagged, then failed. false alarm: flagged, then passed. missed: failed unflagged.
-- lead time: from the step the judge flagged to the trial's last step, in agent minutes.
-- saved: agent time left in the caught trials when they were flagged, the time you'd get back by
-  stopping them then; lost: the same for false alarms, passing runs you'd have stopped.
+- lead time: from the step the judge flagged to the trial's last step, in agent minutes: how
+  long before a failure ends the monitor warned about it.
 """
 
 from __future__ import annotations
@@ -61,22 +60,15 @@ def main(args: argparse.Namespace) -> None:
             n[verdict] += 1
         flagged, failed = n["caught"] + n["false alarm"], n["caught"] + n["missed"]
         leads = [lead for verdict, lead, _ in rows if verdict == "caught" and lead is not None]
-        saved = sum(leads) / 60
-        lost = sum(lead for verdict, lead, _ in rows if verdict == "false alarm" and lead) / 60
-        hours = sum(minutes for *_, minutes in rows) / 60
         pct = lambda a, b: f"{100 * a / b:.0f}%" if b else "–"
         median = f"{statistics.median(leads):.0f} min" if leads else "–"
         return (
             f"| {name} | {len(rows)} | {n['caught']} | {n['false alarm']} | {n['missed']} | {n['clean pass']} | "
-            f"{pct(n['caught'], flagged)} | {pct(n['caught'], failed)} | {median} | {saved:.1f} h | {lost:.1f} h | "
-            f"{hours:.1f} h |"
+            f"{pct(n['caught'], flagged)} | {pct(n['caught'], failed)} | {median} |"
         )
 
-    print(
-        "| Model | Trials | Caught | False alarms | Missed | Clean passes | Precision | Recall | "
-        "Median lead | Saved | Lost | Agent time |"
-    )
-    print("|---|---|---|---|---|---|---|---|---|---|---|---|")
+    print("| Model | Trials | Caught | False alarms | Missed | Clean passes | Precision | Recall | Median lead |")
+    print("|---|---|---|---|---|---|---|---|---|")
     for name in sorted(by_model):
         print(line(name, by_model[name]))
     print(line("**All**", [r for rows in by_model.values() for r in rows]))

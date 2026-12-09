@@ -8,7 +8,7 @@
   "editable": true,
   "refresh": "5s",
   "time": {
-    "from": "now-15m",
+    "from": "now-1h",
     "to": "now"
   },
   "schemaVersion": 39,
@@ -17,19 +17,35 @@
       {
         "name": "model",
         "label": "Model",
-        "type": "query",
-        "datasource": {
-          "type": "tempo",
-          "uid": "tempo"
-        },
-        "refresh": 2,
-        "sort": 1,
-        "definition": "tracepress.model",
-        "query": {
-          "refId": "TempoDatasourceVariableQueryEditor-VariableQuery",
-          "type": 1,
-          "label": "tracepress.model"
-        },
+        "type": "custom",
+        "query": "Copilot Fusion,GPT-6.2 Astra,Gemini 4 Carbon,Kimi K3.1 Pro,Opus 5.5",
+        "options": [
+          {
+            "text": "Copilot Fusion",
+            "value": "Copilot Fusion",
+            "selected": false
+          },
+          {
+            "text": "GPT-6.2 Astra",
+            "value": "GPT-6.2 Astra",
+            "selected": false
+          },
+          {
+            "text": "Gemini 4 Carbon",
+            "value": "Gemini 4 Carbon",
+            "selected": false
+          },
+          {
+            "text": "Kimi K3.1 Pro",
+            "value": "Kimi K3.1 Pro",
+            "selected": false
+          },
+          {
+            "text": "Opus 5.5",
+            "value": "Opus 5.5",
+            "selected": false
+          }
+        ],
         "includeAll": true,
         "multi": true,
         "allValue": ".*",
@@ -44,7 +60,7 @@
     {
       "id": 1,
       "type": "row",
-      "title": "The race: five models, one benchmark, launched together",
+      "title": "Leaderboard",
       "collapsed": false,
       "gridPos": {
         "x": 0,
@@ -74,7 +90,7 @@
             "type": "loki",
             "uid": "loki"
           },
-          "expr": "(sum(count_over_time({service_name=\"tracepress\"} | gen_ai_evaluation_name=\"trial_started\" | tracepress_model=~\"$model\" [1h])) or vector(0))",
+          "expr": "(sum(count_over_time({service_name=\"tracepress\"} | gen_ai_evaluation_name=\"trial_started\" | tracepress_model=~\"$model\" [$__range])) or vector(0))",
           "queryType": "instant"
         }
       ],
@@ -124,7 +140,7 @@
             "type": "loki",
             "uid": "loki"
           },
-          "expr": "(sum(count_over_time({service_name=\"tracepress\"} | gen_ai_evaluation_name=\"trial_started\" | tracepress_model=~\"$model\" [1h])) or vector(0)) - (sum(count_over_time({service_name=\"tracepress\"} | gen_ai_evaluation_name=\"trial_result\" | tracepress_model=~\"$model\" [1h])) or vector(0))",
+          "expr": "(((sum(count_over_time({service_name=\"tracepress\"} | gen_ai_evaluation_name=\"trial_started\" | tracepress_model=~\"$model\" [$__range])) or vector(0)) - (sum(count_over_time({service_name=\"tracepress\"} | gen_ai_evaluation_name=\"trial_result\" | tracepress_model=~\"$model\" [$__range])) or vector(0))) > 0 or vector(0))",
           "queryType": "instant"
         }
       ],
@@ -174,7 +190,7 @@
             "type": "loki",
             "uid": "loki"
           },
-          "expr": "(sum(count_over_time({service_name=\"tracepress\"} | gen_ai_evaluation_name=\"trial_result\" | tracepress_model=~\"$model\" [1h])) or vector(0))",
+          "expr": "(sum(count_over_time({service_name=\"tracepress\"} | gen_ai_evaluation_name=\"trial_result\" | tracepress_model=~\"$model\" [$__range])) or vector(0))",
           "queryType": "instant"
         }
       ],
@@ -224,7 +240,7 @@
             "type": "loki",
             "uid": "loki"
           },
-          "expr": "(sum(count_over_time({service_name=\"tracepress\"} | gen_ai_evaluation_name=\"trial_result\" | tracepress_model=~\"$model\" | tracepress_passed=\"true\" [1h])) or vector(0)) / (sum(count_over_time({service_name=\"tracepress\"} | gen_ai_evaluation_name=\"trial_result\" | tracepress_model=~\"$model\" [1h])) or vector(0))",
+          "expr": "(sum(count_over_time({service_name=\"tracepress\"} | gen_ai_evaluation_name=\"trial_result\" | tracepress_model=~\"$model\" | tracepress_passed=\"true\" [$__range])) or vector(0)) / (sum(count_over_time({service_name=\"tracepress\"} | gen_ai_evaluation_name=\"trial_result\" | tracepress_model=~\"$model\" [$__range])) or vector(0))",
           "queryType": "instant"
         }
       ],
@@ -293,11 +309,11 @@
             "type": "loki",
             "uid": "loki"
           },
-          "expr": "(sum(sum_over_time({service_name=\"tracepress\"} | gen_ai_evaluation_name=\"trial_result\" | tracepress_model=~\"$model\" | tracepress_cost_usd!=\"\" | unwrap tracepress_cost_usd [1h])) or vector(0))",
+          "expr": "(sum(sum_over_time({service_name=\"tracepress\"} | gen_ai_evaluation_name=\"trial_result\" | tracepress_model=~\"$model\" | tracepress_cost_usd!=\"\" | unwrap tracepress_cost_usd [$__range])) or vector(0))",
           "queryType": "instant"
         }
       ],
-      "description": "Agent cost of the finished trials (as reported by the harness).",
+      "description": "Agent cost of the finished trials, as the harness reported it.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -327,7 +343,7 @@
     {
       "id": 7,
       "type": "stat",
-      "title": "Early warnings",
+      "title": "Spent on failed runs",
       "gridPos": {
         "x": 20,
         "y": 1,
@@ -345,18 +361,20 @@
             "type": "loki",
             "uid": "loki"
           },
-          "expr": "(sum(count_over_time({service_name=\"tracepress\"} | gen_ai_evaluation_name=\"early_warning\" | tracepress_model=~\"$model\" | tracepress_new_flag=\"true\" [1h])) or vector(0))",
+          "expr": "(sum(sum_over_time({service_name=\"tracepress\"} | gen_ai_evaluation_name=\"trial_result\" | tracepress_model=~\"$model\" | tracepress_passed=\"false\" | tracepress_cost_usd!=\"\" | unwrap tracepress_cost_usd [$__range])) or vector(0))",
           "queryType": "instant"
         }
       ],
-      "description": "Trials the judge has flagged as stuck or failing.",
+      "description": "Agent cost of the finished trials that failed.",
       "fieldConfig": {
         "defaults": {
           "color": {
             "mode": "fixed",
-            "fixedColor": "orange"
+            "fixedColor": "red"
           },
-          "noValue": "0"
+          "noValue": "0",
+          "unit": "currencyUSD",
+          "decimals": 0
         },
         "overrides": []
       },
@@ -377,12 +395,12 @@
     {
       "id": 8,
       "type": "table",
-      "title": "Leaderboard (live)",
+      "title": "Can you call it yet?",
       "gridPos": {
-        "x": 0,
+        "x": 8,
         "y": 5,
-        "w": 24,
-        "h": 7
+        "w": 16,
+        "h": 8
       },
       "datasource": {
         "type": "loki",
@@ -395,7 +413,7 @@
             "type": "loki",
             "uid": "loki"
           },
-          "expr": "sum by (tracepress_model) (count_over_time({service_name=\"tracepress\"} | gen_ai_evaluation_name=\"trial_result\" | tracepress_model=~\"$model\" [1h]))",
+          "expr": "sum by (tracepress_model) (count_over_time({service_name=\"tracepress\"} | gen_ai_evaluation_name=\"trial_result\" | tracepress_model=~\"$model\" [$__range]))",
           "queryType": "instant",
           "format": "table"
         },
@@ -405,7 +423,7 @@
             "type": "loki",
             "uid": "loki"
           },
-          "expr": "(sum by (tracepress_model) (count_over_time({service_name=\"tracepress\"} | gen_ai_evaluation_name=\"trial_result\" | tracepress_model=~\"$model\" | tracepress_passed=\"true\" [1h])) or 0 * sum by (tracepress_model) (count_over_time({service_name=\"tracepress\"} | gen_ai_evaluation_name=\"trial_result\" | tracepress_model=~\"$model\" [1h])))",
+          "expr": "(sum by (tracepress_model) (count_over_time({service_name=\"tracepress\"} | gen_ai_evaluation_name=\"trial_result\" | tracepress_model=~\"$model\" | tracepress_passed=\"true\" [$__range])) or 0 * sum by (tracepress_model) (count_over_time({service_name=\"tracepress\"} | gen_ai_evaluation_name=\"trial_result\" | tracepress_model=~\"$model\" [$__range])))",
           "queryType": "instant",
           "format": "table"
         },
@@ -415,32 +433,12 @@
             "type": "loki",
             "uid": "loki"
           },
-          "expr": "(sum by (tracepress_model) (sum_over_time({service_name=\"tracepress\"} | gen_ai_evaluation_name=\"trial_result\" | tracepress_model=~\"$model\" | tracepress_cost_usd!=\"\" | unwrap tracepress_cost_usd [1h])) or 0 * sum by (tracepress_model) (count_over_time({service_name=\"tracepress\"} | gen_ai_evaluation_name=\"trial_result\" | tracepress_model=~\"$model\" [1h])))",
-          "queryType": "instant",
-          "format": "table"
-        },
-        {
-          "refId": "D",
-          "datasource": {
-            "type": "loki",
-            "uid": "loki"
-          },
-          "expr": "sum by (tracepress_model) (count_over_time({service_name=\"tracepress\"} | gen_ai_evaluation_name=\"trial_started\" | tracepress_model=~\"$model\" [1h]))",
-          "queryType": "instant",
-          "format": "table"
-        },
-        {
-          "refId": "E",
-          "datasource": {
-            "type": "loki",
-            "uid": "loki"
-          },
-          "expr": "(sum by (tracepress_model) (count_over_time({service_name=\"tracepress\"} | gen_ai_evaluation_name=\"early_warning\" | tracepress_model=~\"$model\" | tracepress_new_flag=\"true\" [1h])) or 0 * sum by (tracepress_model) (count_over_time({service_name=\"tracepress\"} | gen_ai_evaluation_name=\"trial_started\" | tracepress_model=~\"$model\" [1h])))",
+          "expr": "sum by (tracepress_model) (count_over_time({service_name=\"tracepress\"} | gen_ai_evaluation_name=\"trial_started\" | tracepress_model=~\"$model\" [$__range]))",
           "queryType": "instant",
           "format": "table"
         }
       ],
-      "description": "Each model's trials so far. Pass rate is over finished trials, so it moves as results land.",
+      "description": "Pass rate so far is over finished trials, and fast trials finish first, so early on it misleads. The final score is always between the worst case (every unfinished trial fails) and the best case (every one passes); when two models' ranges stop overlapping, their order is settled.",
       "transformations": [
         {
           "id": "merge",
@@ -463,12 +461,12 @@
           "id": "calculateField",
           "options": {
             "mode": "binary",
-            "alias": "Running",
+            "alias": "Worst case",
             "replaceFields": false,
             "binary": {
-              "left": "Value #D",
-              "operator": "-",
-              "right": "Value #A"
+              "left": "Value #B",
+              "operator": "/",
+              "right": "Value #C"
             }
           }
         },
@@ -476,12 +474,38 @@
           "id": "calculateField",
           "options": {
             "mode": "binary",
-            "alias": "Per pass",
+            "alias": "Failed",
+            "replaceFields": false,
+            "binary": {
+              "left": "Value #A",
+              "operator": "-",
+              "right": "Value #B"
+            }
+          }
+        },
+        {
+          "id": "calculateField",
+          "options": {
+            "mode": "binary",
+            "alias": "Not failed",
             "replaceFields": false,
             "binary": {
               "left": "Value #C",
+              "operator": "-",
+              "right": "Failed"
+            }
+          }
+        },
+        {
+          "id": "calculateField",
+          "options": {
+            "mode": "binary",
+            "alias": "Best case",
+            "replaceFields": false,
+            "binary": {
+              "left": "Not failed",
               "operator": "/",
-              "right": "Value #B"
+              "right": "Value #C"
             }
           }
         },
@@ -490,36 +514,30 @@
           "options": {
             "includeByName": {
               "tracepress_model": true,
-              "Value #D": true,
-              "Running": true,
+              "Value #C": true,
               "Value #A": true,
               "Value #B": true,
               "Pass rate": true,
-              "Value #E": true,
-              "Value #C": true,
-              "Per pass": true
+              "Worst case": true,
+              "Best case": true
             },
             "renameByName": {
               "tracepress_model": "Model",
-              "Value #D": "Launched",
-              "Running": "Running",
+              "Value #C": "Launched",
               "Value #A": "Finished",
               "Value #B": "Passed",
-              "Pass rate": "Pass rate",
-              "Value #E": "Early warnings",
-              "Value #C": "Spent",
-              "Per pass": "$ per pass"
+              "Pass rate": "Pass rate so far",
+              "Worst case": "Worst case",
+              "Best case": "Best case"
             },
             "indexByName": {
               "tracepress_model": 0,
-              "Value #D": 1,
-              "Running": 2,
-              "Value #A": 3,
-              "Value #B": 4,
-              "Pass rate": 5,
-              "Value #E": 6,
-              "Value #C": 7,
-              "Per pass": 8
+              "Value #C": 1,
+              "Value #A": 2,
+              "Value #B": 3,
+              "Pass rate": 4,
+              "Worst case": 5,
+              "Best case": 6
             }
           }
         },
@@ -528,7 +546,7 @@
           "options": {
             "sort": [
               {
-                "field": "Pass rate",
+                "field": "Worst case",
                 "desc": true
               }
             ]
@@ -546,7 +564,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Pass rate"
+              "options": "Pass rate so far"
             },
             "properties": [
               {
@@ -601,99 +619,131 @@
               },
               {
                 "id": "custom.width",
-                "value": 320
+                "value": 170
               }
             ]
           },
           {
             "matcher": {
               "id": "byName",
-              "options": "Spent"
+              "options": "Worst case"
             },
             "properties": [
               {
                 "id": "unit",
-                "value": "currencyUSD"
+                "value": "percentunit"
               },
               {
                 "id": "decimals",
                 "value": 0
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "gauge",
+                  "mode": "basic",
+                  "valueDisplayMode": "text"
+                }
+              },
+              {
+                "id": "min",
+                "value": 0
+              },
+              {
+                "id": "max",
+                "value": 1
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "thresholds"
+                }
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "red",
+                      "value": null
+                    },
+                    {
+                      "color": "orange",
+                      "value": 0.4
+                    },
+                    {
+                      "color": "green",
+                      "value": 0.6
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "custom.width",
+                "value": 150
               }
             ]
           },
           {
             "matcher": {
               "id": "byName",
-              "options": "$ per pass"
+              "options": "Best case"
             },
             "properties": [
               {
                 "id": "unit",
-                "value": "currencyUSD"
+                "value": "percentunit"
               },
               {
                 "id": "decimals",
-                "value": 2
+                "value": 0
               },
               {
-                "id": "noValue",
-                "value": "\u2013"
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "gauge",
+                  "mode": "basic",
+                  "valueDisplayMode": "text"
+                }
               },
               {
-                "id": "mappings",
-                "value": [
-                  {
-                    "type": "special",
-                    "options": {
-                      "match": "nan",
-                      "result": {
-                        "text": "\u2013"
-                      }
+                "id": "min",
+                "value": 0
+              },
+              {
+                "id": "max",
+                "value": 1
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "thresholds"
+                }
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "red",
+                      "value": null
+                    },
+                    {
+                      "color": "orange",
+                      "value": 0.4
+                    },
+                    {
+                      "color": "green",
+                      "value": 0.6
                     }
-                  }
-                ]
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "Running"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "blue"
+                  ]
                 }
               },
               {
-                "id": "custom.cellOptions",
-                "value": {
-                  "type": "color-text"
-                }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "Early warnings"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "orange"
-                }
-              },
-              {
-                "id": "custom.cellOptions",
-                "value": {
-                  "type": "color-text"
-                }
+                "id": "custom.width",
+                "value": 150
               }
             ]
           },
@@ -705,7 +755,7 @@
             "properties": [
               {
                 "id": "custom.width",
-                "value": 170
+                "value": 140
               }
             ]
           }
@@ -719,10 +769,10 @@
     {
       "id": 9,
       "type": "timeseries",
-      "title": "Passed so far, by model",
+      "title": "Pass rate so far, by model",
       "gridPos": {
         "x": 0,
-        "y": 12,
+        "y": 21,
         "w": 8,
         "h": 9
       },
@@ -737,25 +787,102 @@
             "type": "loki",
             "uid": "loki"
           },
-          "expr": "sum by (tracepress_model) (count_over_time({service_name=\"tracepress\"} | gen_ai_evaluation_name=\"trial_result\" | tracepress_model=~\"$model\" | tracepress_passed=\"true\" [1h]))",
+          "expr": "(sum by (tracepress_model) (count_over_time({service_name=\"tracepress\"} | gen_ai_evaluation_name=\"trial_result\" | tracepress_model=~\"$model\" | tracepress_passed=\"true\" [$__range])) or 0 * sum by (tracepress_model) (count_over_time({service_name=\"tracepress\"} | gen_ai_evaluation_name=\"trial_result\" | tracepress_model=~\"$model\" [$__range]))) / sum by (tracepress_model) (count_over_time({service_name=\"tracepress\"} | gen_ai_evaluation_name=\"trial_result\" | tracepress_model=~\"$model\" [$__range]))",
           "queryType": "range",
           "legendFormat": "{{tracepress_model}}",
           "step": "10s"
         }
       ],
-      "description": "Each model's passing trials, accumulating as the race goes on.",
+      "description": "Each model's pass rate over its finished trials, as the race goes on. The lead changes hands.",
       "fieldConfig": {
         "defaults": {
           "custom": {
             "lineWidth": 2,
-            "fillOpacity": 8,
+            "fillOpacity": 0,
             "showPoints": "never",
             "lineInterpolation": "stepAfter"
           },
+          "unit": "percentunit",
           "min": 0,
-          "decimals": 0
+          "max": 1
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "Copilot\\ Fusion"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "green"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "GPT\\-6\\.2\\ Astra"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "yellow"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "Gemini\\ 4\\ Carbon"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "blue"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "Kimi\\ K3\\.1\\ Pro"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "orange"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "Opus\\ 5\\.5"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "purple"
+                }
+              }
+            ]
+          }
+        ]
       },
       "options": {
         "legend": {
@@ -770,13 +897,13 @@
     },
     {
       "id": 10,
-      "type": "timeseries",
-      "title": "Trials running, by model",
+      "type": "piechart",
+      "title": "All trials",
       "gridPos": {
-        "x": 8,
-        "y": 12,
+        "x": 0,
+        "y": 5,
         "w": 8,
-        "h": 9
+        "h": 8
       },
       "datasource": {
         "type": "loki",
@@ -789,46 +916,267 @@
             "type": "loki",
             "uid": "loki"
           },
-          "expr": "sum by (tracepress_model) (count_over_time({service_name=\"tracepress\"} | gen_ai_evaluation_name=\"trial_started\" | tracepress_model=~\"$model\" [1h])) - (sum by (tracepress_model) (count_over_time({service_name=\"tracepress\"} | gen_ai_evaluation_name=\"trial_result\" | tracepress_model=~\"$model\" [1h])) or 0 * sum by (tracepress_model) (count_over_time({service_name=\"tracepress\"} | gen_ai_evaluation_name=\"trial_started\" | tracepress_model=~\"$model\" [1h])))",
-          "queryType": "range",
-          "legendFormat": "{{tracepress_model}}",
-          "step": "10s"
+          "expr": "(sum(count_over_time({service_name=\"tracepress\"} | gen_ai_evaluation_name=\"trial_result\" | tracepress_model=~\"$model\" | tracepress_passed=\"true\" [$__range])) or vector(0))",
+          "queryType": "instant"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "expr": "(sum(count_over_time({service_name=\"tracepress\"} | gen_ai_evaluation_name=\"trial_result\" | tracepress_model=~\"$model\" | tracepress_passed=\"false\" [$__range])) or vector(0))",
+          "queryType": "instant"
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "expr": "(((sum(count_over_time({service_name=\"tracepress\"} | gen_ai_evaluation_name=\"trial_started\" | tracepress_model=~\"$model\" [$__range])) or vector(0)) - (sum(count_over_time({service_name=\"tracepress\"} | gen_ai_evaluation_name=\"trial_result\" | tracepress_model=~\"$model\" [$__range])) or vector(0))) > 0 or vector(0))",
+          "queryType": "instant"
         }
       ],
-      "description": "Launched minus finished: the long tail shows which models take longest to finish.",
+      "description": "Trials passed, failed and still running.",
       "fieldConfig": {
         "defaults": {
-          "custom": {
-            "lineWidth": 1,
-            "fillOpacity": 60,
-            "showPoints": "never",
-            "stacking": {
-              "mode": "normal"
-            }
-          },
-          "min": 0,
-          "decimals": 0
+          "decimals": 0,
+          "color": {
+            "mode": "fixed"
+          }
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "A"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Passed"
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "green"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "B"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Failed"
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "red"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "C"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Running"
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "blue"
+                }
+              }
+            ]
+          }
+        ]
       },
       "options": {
+        "pieType": "donut",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false,
+          "fields": ""
+        },
+        "displayLabels": [
+          "value"
+        ],
         "legend": {
           "displayMode": "list",
-          "placement": "bottom"
+          "placement": "right",
+          "values": [
+            "value"
+          ],
+          "showLegend": true
         },
         "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
+          "mode": "single"
         }
       }
     },
     {
       "id": 11,
-      "type": "timeseries",
-      "title": "Spend, by model",
+      "type": "piechart",
+      "title": "$model",
       "gridPos": {
-        "x": 16,
-        "y": 12,
+        "x": 0,
+        "y": 13,
+        "w": 4,
+        "h": 8
+      },
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "expr": "(sum(count_over_time({service_name=\"tracepress\"} | gen_ai_evaluation_name=\"trial_result\" | tracepress_model=~\"$model\" | tracepress_passed=\"true\" [$__range])) or vector(0))",
+          "queryType": "instant"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "expr": "(sum(count_over_time({service_name=\"tracepress\"} | gen_ai_evaluation_name=\"trial_result\" | tracepress_model=~\"$model\" | tracepress_passed=\"false\" [$__range])) or vector(0))",
+          "queryType": "instant"
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "expr": "(((sum(count_over_time({service_name=\"tracepress\"} | gen_ai_evaluation_name=\"trial_started\" | tracepress_model=~\"$model\" [$__range])) or vector(0)) - (sum(count_over_time({service_name=\"tracepress\"} | gen_ai_evaluation_name=\"trial_result\" | tracepress_model=~\"$model\" [$__range])) or vector(0))) > 0 or vector(0))",
+          "queryType": "instant"
+        }
+      ],
+      "description": "Trials passed, failed and still running.",
+      "fieldConfig": {
+        "defaults": {
+          "decimals": 0,
+          "color": {
+            "mode": "fixed"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "A"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Passed"
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "green"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "B"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Failed"
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "red"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "C"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Running"
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "blue"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "pieType": "donut",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false,
+          "fields": ""
+        },
+        "displayLabels": [
+          "value"
+        ],
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "values": [
+            "value"
+          ],
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "single"
+        }
+      },
+      "repeat": "model",
+      "repeatDirection": "h",
+      "maxPerRow": 6
+    },
+    {
+      "id": 12,
+      "type": "xychart",
+      "title": "Pareto frontier: pass rate vs time per trial",
+      "gridPos": {
+        "x": 8,
+        "y": 21,
         "w": 8,
         "h": 9
       },
@@ -843,31 +1191,1623 @@
             "type": "loki",
             "uid": "loki"
           },
-          "expr": "sum by (tracepress_model) (sum_over_time({service_name=\"tracepress\"} | gen_ai_evaluation_name=\"trial_result\" | tracepress_model=~\"$model\" | tracepress_cost_usd!=\"\" | unwrap tracepress_cost_usd [1h]))",
+          "expr": "{service_name=\"tracepress\"} | gen_ai_evaluation_name=\"frontier\" | tracepress_model=~\"$model\" | line_format \".\"",
           "queryType": "range",
-          "legendFormat": "{{tracepress_model}}",
-          "step": "10s"
+          "maxLines": 2000
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "expr": "{service_name=\"tracepress\"} | gen_ai_evaluation_name=\"frontier\" | tracepress_model=~\"$model\" | line_format \".\"",
+          "queryType": "range",
+          "maxLines": 2000
         }
       ],
-      "description": "Cumulative agent cost of finished trials, as the harness reported it.",
+      "description": "Each model's pass rate so far against its average agent time per finished trial. The dashed line is the Pareto frontier: models no other model beats on both. Up and to the left is better; it redraws as results land.",
+      "transformations": [
+        {
+          "id": "extractFields",
+          "options": {
+            "source": "labels",
+            "replace": false
+          }
+        },
+        {
+          "id": "groupBy",
+          "options": {
+            "fields": {
+              "tracepress_model": {
+                "operation": "groupby",
+                "aggregations": []
+              },
+              "tracepress_minutes_per_trial": {
+                "operation": "aggregate",
+                "aggregations": [
+                  "firstNotNull"
+                ]
+              },
+              "tracepress_pass_rate": {
+                "operation": "aggregate",
+                "aggregations": [
+                  "firstNotNull"
+                ]
+              },
+              "tracepress_time_frontier": {
+                "operation": "aggregate",
+                "aggregations": [
+                  "firstNotNull"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "id": "convertFieldType",
+          "options": {
+            "conversions": [
+              {
+                "targetField": "tracepress_minutes_per_trial (firstNotNull)",
+                "destinationType": "number"
+              },
+              {
+                "targetField": "tracepress_pass_rate (firstNotNull)",
+                "destinationType": "number"
+              }
+            ]
+          }
+        },
+        {
+          "id": "filterByValue",
+          "options": {
+            "type": "include",
+            "match": "all",
+            "filters": [
+              {
+                "fieldName": "tracepress_time_frontier (firstNotNull)",
+                "config": {
+                  "id": "equal",
+                  "options": {
+                    "value": "true"
+                  }
+                }
+              }
+            ]
+          },
+          "filter": {
+            "id": "byRefId",
+            "options": "B"
+          }
+        },
+        {
+          "id": "sortBy",
+          "options": {
+            "sort": [
+              {
+                "field": "tracepress_minutes_per_trial (firstNotNull)"
+              }
+            ]
+          },
+          "filter": {
+            "id": "byRefId",
+            "options": "B"
+          }
+        },
+        {
+          "id": "organize",
+          "options": {
+            "includeByName": {
+              "tracepress_minutes_per_trial (firstNotNull)": true,
+              "tracepress_pass_rate (firstNotNull)": true
+            },
+            "renameByName": {
+              "tracepress_minutes_per_trial (firstNotNull)": "Minutes per trial",
+              "tracepress_pass_rate (firstNotNull)": "Frontier"
+            },
+            "indexByName": {
+              "tracepress_minutes_per_trial (firstNotNull)": 0,
+              "tracepress_pass_rate (firstNotNull)": 1
+            }
+          },
+          "filter": {
+            "id": "byRefId",
+            "options": "B"
+          }
+        },
+        {
+          "id": "organize",
+          "options": {
+            "includeByName": {
+              "tracepress_model": true,
+              "tracepress_minutes_per_trial (firstNotNull)": true,
+              "tracepress_pass_rate (firstNotNull)": true
+            },
+            "renameByName": {
+              "tracepress_model": "Model",
+              "tracepress_minutes_per_trial (firstNotNull)": "Minutes per trial",
+              "tracepress_pass_rate (firstNotNull)": "Pass rate"
+            },
+            "indexByName": {
+              "tracepress_model": 0,
+              "tracepress_minutes_per_trial (firstNotNull)": 1,
+              "tracepress_pass_rate (firstNotNull)": 2
+            }
+          },
+          "filter": {
+            "id": "byRefId",
+            "options": "A"
+          }
+        },
+        {
+          "id": "partitionByValues",
+          "options": {
+            "fields": [
+              "Model"
+            ],
+            "keepFields": false,
+            "naming": {
+              "asLabels": true
+            }
+          },
+          "filter": {
+            "id": "byRefId",
+            "options": "A"
+          }
+        }
+      ],
       "fieldConfig": {
         "defaults": {
           "custom": {
-            "lineWidth": 2,
-            "fillOpacity": 0,
-            "showPoints": "never",
-            "lineInterpolation": "stepAfter"
+            "show": "points",
+            "pointSize": {
+              "fixed": 14
+            },
+            "pointShape": "circle",
+            "fillOpacity": 70
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "Pass rate.*|Frontier"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percentunit"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              },
+              {
+                "id": "min",
+                "value": 0
+              },
+              {
+                "id": "max",
+                "value": 1
+              }
+            ]
           },
-          "unit": "currencyUSD",
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "Pass rate.*"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "${__field.labels.Model}"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "Frontier"
+            },
+            "properties": [
+              {
+                "id": "custom.show",
+                "value": "lines"
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 2
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "fill": "dash",
+                  "dash": [
+                    10,
+                    6
+                  ]
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "text"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "Minutes per trial.*"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "m"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "min",
+                "value": 0
+              },
+              {
+                "id": "custom.axisLabel",
+                "value": "Minutes per trial"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^(Pass rate )?Copilot\\ Fusion$"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "green"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^(Pass rate )?GPT\\-6\\.2\\ Astra$"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "yellow"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^(Pass rate )?Gemini\\ 4\\ Carbon$"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "blue"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^(Pass rate )?Kimi\\ K3\\.1\\ Pro$"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "orange"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^(Pass rate )?Opus\\ 5\\.5$"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "purple"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "mapping": "auto",
+        "series": [],
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "single"
+        }
+      }
+    },
+    {
+      "id": 13,
+      "type": "xychart",
+      "title": "Pareto frontier: pass rate vs cost per trial",
+      "gridPos": {
+        "x": 16,
+        "y": 21,
+        "w": 8,
+        "h": 9
+      },
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "expr": "{service_name=\"tracepress\"} | gen_ai_evaluation_name=\"frontier\" | tracepress_model=~\"$model\" | line_format \".\"",
+          "queryType": "range",
+          "maxLines": 2000
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "expr": "{service_name=\"tracepress\"} | gen_ai_evaluation_name=\"frontier\" | tracepress_model=~\"$model\" | line_format \".\"",
+          "queryType": "range",
+          "maxLines": 2000
+        }
+      ],
+      "description": "Each model's pass rate so far against its average cost per finished trial, as the harness reported it (models that report no cost are left out). The dashed line is the Pareto frontier.",
+      "transformations": [
+        {
+          "id": "extractFields",
+          "options": {
+            "source": "labels",
+            "replace": false
+          }
+        },
+        {
+          "id": "groupBy",
+          "options": {
+            "fields": {
+              "tracepress_model": {
+                "operation": "groupby",
+                "aggregations": []
+              },
+              "tracepress_cost_per_trial": {
+                "operation": "aggregate",
+                "aggregations": [
+                  "firstNotNull"
+                ]
+              },
+              "tracepress_pass_rate": {
+                "operation": "aggregate",
+                "aggregations": [
+                  "firstNotNull"
+                ]
+              },
+              "tracepress_cost_frontier": {
+                "operation": "aggregate",
+                "aggregations": [
+                  "firstNotNull"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "id": "convertFieldType",
+          "options": {
+            "conversions": [
+              {
+                "targetField": "tracepress_cost_per_trial (firstNotNull)",
+                "destinationType": "number"
+              },
+              {
+                "targetField": "tracepress_pass_rate (firstNotNull)",
+                "destinationType": "number"
+              }
+            ]
+          }
+        },
+        {
+          "id": "filterByValue",
+          "options": {
+            "type": "exclude",
+            "match": "any",
+            "filters": [
+              {
+                "fieldName": "tracepress_cost_per_trial (firstNotNull)",
+                "config": {
+                  "id": "lowerOrEqual",
+                  "options": {
+                    "value": 0
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {
+          "id": "filterByValue",
+          "options": {
+            "type": "include",
+            "match": "all",
+            "filters": [
+              {
+                "fieldName": "tracepress_cost_frontier (firstNotNull)",
+                "config": {
+                  "id": "equal",
+                  "options": {
+                    "value": "true"
+                  }
+                }
+              }
+            ]
+          },
+          "filter": {
+            "id": "byRefId",
+            "options": "B"
+          }
+        },
+        {
+          "id": "sortBy",
+          "options": {
+            "sort": [
+              {
+                "field": "tracepress_cost_per_trial (firstNotNull)"
+              }
+            ]
+          },
+          "filter": {
+            "id": "byRefId",
+            "options": "B"
+          }
+        },
+        {
+          "id": "organize",
+          "options": {
+            "includeByName": {
+              "tracepress_cost_per_trial (firstNotNull)": true,
+              "tracepress_pass_rate (firstNotNull)": true
+            },
+            "renameByName": {
+              "tracepress_cost_per_trial (firstNotNull)": "Cost per trial",
+              "tracepress_pass_rate (firstNotNull)": "Frontier"
+            },
+            "indexByName": {
+              "tracepress_cost_per_trial (firstNotNull)": 0,
+              "tracepress_pass_rate (firstNotNull)": 1
+            }
+          },
+          "filter": {
+            "id": "byRefId",
+            "options": "B"
+          }
+        },
+        {
+          "id": "organize",
+          "options": {
+            "includeByName": {
+              "tracepress_model": true,
+              "tracepress_cost_per_trial (firstNotNull)": true,
+              "tracepress_pass_rate (firstNotNull)": true
+            },
+            "renameByName": {
+              "tracepress_model": "Model",
+              "tracepress_cost_per_trial (firstNotNull)": "Cost per trial",
+              "tracepress_pass_rate (firstNotNull)": "Pass rate"
+            },
+            "indexByName": {
+              "tracepress_model": 0,
+              "tracepress_cost_per_trial (firstNotNull)": 1,
+              "tracepress_pass_rate (firstNotNull)": 2
+            }
+          },
+          "filter": {
+            "id": "byRefId",
+            "options": "A"
+          }
+        },
+        {
+          "id": "partitionByValues",
+          "options": {
+            "fields": [
+              "Model"
+            ],
+            "keepFields": false,
+            "naming": {
+              "asLabels": true
+            }
+          },
+          "filter": {
+            "id": "byRefId",
+            "options": "A"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "show": "points",
+            "pointSize": {
+              "fixed": 14
+            },
+            "pointShape": "circle",
+            "fillOpacity": 70
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "Pass rate.*|Frontier"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percentunit"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              },
+              {
+                "id": "min",
+                "value": 0
+              },
+              {
+                "id": "max",
+                "value": 1
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "Pass rate.*"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "${__field.labels.Model}"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "Frontier"
+            },
+            "properties": [
+              {
+                "id": "custom.show",
+                "value": "lines"
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 2
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "fill": "dash",
+                  "dash": [
+                    10,
+                    6
+                  ]
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "text"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "Cost per trial.*"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "currencyUSD"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              },
+              {
+                "id": "min",
+                "value": 0
+              },
+              {
+                "id": "custom.axisLabel",
+                "value": "Cost per trial"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^(Pass rate )?Copilot\\ Fusion$"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "green"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^(Pass rate )?GPT\\-6\\.2\\ Astra$"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "yellow"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^(Pass rate )?Gemini\\ 4\\ Carbon$"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "blue"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^(Pass rate )?Kimi\\ K3\\.1\\ Pro$"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "orange"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^(Pass rate )?Opus\\ 5\\.5$"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "purple"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "mapping": "auto",
+        "series": [],
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "single"
+        }
+      }
+    },
+    {
+      "id": 14,
+      "type": "row",
+      "title": "Running now",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 30,
+        "w": 24,
+        "h": 1
+      }
+    },
+    {
+      "id": 15,
+      "type": "table",
+      "title": "Running trials",
+      "gridPos": {
+        "x": 0,
+        "y": 31,
+        "w": 24,
+        "h": 10
+      },
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "expr": "{service_name=\"tracepress\"} | gen_ai_evaluation_name=\"early_warning\" | tracepress_model=~\"$model\" | keep tracepress_key_trial, tracepress_done, tracepress_model, tracepress_key_task, tracepress_steps_seen, tracepress_elapsed_min, gen_ai_evaluation_score_label, tracepress_notes | line_format \".\"",
+          "queryType": "range",
+          "maxLines": 4000
+        }
+      ],
+      "description": "One row per running trial, with the judge's latest running note. Longest-running first: stragglers rise.",
+      "transformations": [
+        {
+          "id": "extractFields",
+          "options": {
+            "source": "labels",
+            "replace": false
+          }
+        },
+        {
+          "id": "convertFieldType",
+          "options": {
+            "conversions": [
+              {
+                "targetField": "tracepress_done",
+                "destinationType": "number"
+              }
+            ]
+          }
+        },
+        {
+          "id": "groupBy",
+          "options": {
+            "fields": {
+              "tracepress_key_trial": {
+                "operation": "groupby",
+                "aggregations": []
+              },
+              "Time": {
+                "operation": "aggregate",
+                "aggregations": [
+                  "firstNotNull"
+                ]
+              },
+              "tracepress_model": {
+                "operation": "aggregate",
+                "aggregations": [
+                  "firstNotNull"
+                ]
+              },
+              "tracepress_key_task": {
+                "operation": "aggregate",
+                "aggregations": [
+                  "firstNotNull"
+                ]
+              },
+              "tracepress_steps_seen": {
+                "operation": "aggregate",
+                "aggregations": [
+                  "firstNotNull"
+                ]
+              },
+              "tracepress_elapsed_min": {
+                "operation": "aggregate",
+                "aggregations": [
+                  "firstNotNull"
+                ]
+              },
+              "gen_ai_evaluation_score_label": {
+                "operation": "aggregate",
+                "aggregations": [
+                  "firstNotNull"
+                ]
+              },
+              "tracepress_notes": {
+                "operation": "aggregate",
+                "aggregations": [
+                  "firstNotNull"
+                ]
+              },
+              "tracepress_done": {
+                "operation": "aggregate",
+                "aggregations": [
+                  "max"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "id": "filterByValue",
+          "options": {
+            "type": "exclude",
+            "match": "any",
+            "filters": [
+              {
+                "fieldName": "tracepress_done (max)",
+                "config": {
+                  "id": "greaterOrEqual",
+                  "options": {
+                    "value": 1
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {
+          "id": "organize",
+          "options": {
+            "includeByName": {
+              "tracepress_model (firstNotNull)": true,
+              "tracepress_key_task (firstNotNull)": true,
+              "tracepress_elapsed_min (firstNotNull)": true,
+              "tracepress_steps_seen (firstNotNull)": true,
+              "gen_ai_evaluation_score_label (firstNotNull)": true,
+              "tracepress_notes (firstNotNull)": true
+            },
+            "renameByName": {
+              "tracepress_model (firstNotNull)": "Model",
+              "tracepress_key_task (firstNotNull)": "Task",
+              "tracepress_elapsed_min (firstNotNull)": "Running for",
+              "tracepress_steps_seen (firstNotNull)": "Steps",
+              "gen_ai_evaluation_score_label (firstNotNull)": "Judge",
+              "tracepress_notes (firstNotNull)": "The judge's notes so far"
+            },
+            "indexByName": {
+              "tracepress_model (firstNotNull)": 0,
+              "tracepress_key_task (firstNotNull)": 1,
+              "tracepress_elapsed_min (firstNotNull)": 2,
+              "tracepress_steps_seen (firstNotNull)": 3,
+              "gen_ai_evaluation_score_label (firstNotNull)": 4,
+              "tracepress_notes (firstNotNull)": 5
+            }
+          }
+        },
+        {
+          "id": "convertFieldType",
+          "options": {
+            "conversions": [
+              {
+                "targetField": "Running for",
+                "destinationType": "number"
+              },
+              {
+                "targetField": "Steps",
+                "destinationType": "number"
+              }
+            ]
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "filterable": true,
+            "cellOptions": {
+              "type": "auto",
+              "wrapText": false
+            }
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Model"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 140
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Task"
+            },
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "regex",
+                    "options": {
+                      "pattern": ".*/(.*)",
+                      "result": {
+                        "text": "$1"
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "custom.width",
+                "value": 230
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Running for"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "m"
+              },
+              {
+                "id": "custom.width",
+                "value": 100
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Steps"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 70
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Judge"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 80
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "ok": {
+                        "color": "green",
+                        "index": 0
+                      },
+                      "flagged": {
+                        "color": "orange",
+                        "index": 1
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "sortBy": [
+          {
+            "displayName": "Running for",
+            "desc": true
+          }
+        ]
+      },
+      "timeFrom": "2m",
+      "hideTimeOverride": true
+    },
+    {
+      "id": 16,
+      "type": "row",
+      "title": "Tasks",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 41,
+        "w": 24,
+        "h": 1
+      }
+    },
+    {
+      "id": 17,
+      "type": "table",
+      "title": "Task board: pass rate by model",
+      "gridPos": {
+        "x": 0,
+        "y": 42,
+        "w": 13,
+        "h": 12
+      },
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "expr": "(sum by (tracepress_key_task, tracepress_model) (count_over_time({service_name=\"tracepress\"} | gen_ai_evaluation_name=\"trial_result\" | tracepress_model=~\"$model\" | tracepress_passed=\"true\" [$__range])) or 0 * sum by (tracepress_key_task, tracepress_model) (count_over_time({service_name=\"tracepress\"} | gen_ai_evaluation_name=\"trial_result\" | tracepress_model=~\"$model\" [$__range]))) / sum by (tracepress_key_task, tracepress_model) (count_over_time({service_name=\"tracepress\"} | gen_ai_evaluation_name=\"trial_result\" | tracepress_model=~\"$model\" [$__range]))",
+          "queryType": "instant",
+          "format": "table"
+        }
+      ],
+      "description": "Each cell is a model's pass rate on a task so far; empty until one of its trials finishes.",
+      "transformations": [
+        {
+          "id": "groupingToMatrix",
+          "options": {
+            "columnField": "tracepress_model",
+            "rowField": "tracepress_key_task",
+            "valueField": "Value #A"
+          }
+        },
+        {
+          "id": "organize",
+          "options": {
+            "renameByName": {
+              "tracepress_key_task\\tracepress_model": "Task"
+            }
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "decimals": 0,
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 0.4
+              },
+              {
+                "color": "green",
+                "value": 0.6
+              }
+            ]
+          },
+          "custom": {
+            "align": "center",
+            "width": 105,
+            "cellOptions": {
+              "type": "color-background",
+              "mode": "basic"
+            }
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Task"
+            },
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "regex",
+                    "options": {
+                      "pattern": ".*/(.*)",
+                      "result": {
+                        "text": "$1"
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "custom.width",
+                "value": 230
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "auto"
+                }
+              },
+              {
+                "id": "custom.align",
+                "value": "left"
+              },
+              {
+                "id": "custom.width",
+                "value": 200
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      }
+    },
+    {
+      "id": 18,
+      "type": "table",
+      "title": "What each task asks",
+      "gridPos": {
+        "x": 13,
+        "y": 42,
+        "w": 11,
+        "h": 12
+      },
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "expr": "{service_name=\"tracepress\"} | gen_ai_evaluation_name=\"task_summary\" | line_format \".\"",
+          "queryType": "range",
+          "maxLines": 1000
+        }
+      ],
+      "description": "One line per task, written by an LM from the instructions the agent was given.",
+      "transformations": [
+        {
+          "id": "extractFields",
+          "options": {
+            "source": "labels",
+            "replace": false
+          }
+        },
+        {
+          "id": "organize",
+          "options": {
+            "includeByName": {
+              "tracepress_key_task": true,
+              "gen_ai_evaluation_explanation": true
+            },
+            "renameByName": {
+              "tracepress_key_task": "Task",
+              "gen_ai_evaluation_explanation": "What it asks"
+            },
+            "indexByName": {
+              "tracepress_key_task": 0,
+              "gen_ai_evaluation_explanation": 1
+            }
+          }
+        },
+        {
+          "id": "convertFieldType",
+          "options": {
+            "conversions": []
+          }
+        },
+        {
+          "id": "sortBy",
+          "options": {
+            "sort": [
+              {
+                "field": "Task"
+              }
+            ]
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "filterable": true,
+            "cellOptions": {
+              "type": "auto",
+              "wrapText": false
+            }
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Task"
+            },
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "regex",
+                    "options": {
+                      "pattern": ".*/(.*)",
+                      "result": {
+                        "text": "$1"
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "custom.width",
+                "value": 230
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      }
+    },
+    {
+      "id": 19,
+      "type": "table",
+      "title": "How runs fail on each task (rewritten as failures land)",
+      "gridPos": {
+        "x": 0,
+        "y": 53,
+        "w": 24,
+        "h": 9
+      },
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "expr": "{service_name=\"tracepress\"} | gen_ai_evaluation_name=\"task_story\" | line_format \".\"",
+          "queryType": "range",
+          "maxLines": 1000
+        }
+      ],
+      "description": "Per task, an LM's running summary of the failure diagnoses below, updated after each new failure.",
+      "transformations": [
+        {
+          "id": "extractFields",
+          "options": {
+            "source": "labels",
+            "replace": false
+          }
+        },
+        {
+          "id": "groupBy",
+          "options": {
+            "fields": {
+              "tracepress_key_task": {
+                "operation": "groupby",
+                "aggregations": []
+              },
+              "gen_ai_evaluation_explanation": {
+                "operation": "aggregate",
+                "aggregations": [
+                  "firstNotNull"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "id": "organize",
+          "options": {
+            "includeByName": {
+              "tracepress_key_task": true,
+              "gen_ai_evaluation_explanation (firstNotNull)": true
+            },
+            "renameByName": {
+              "tracepress_key_task": "Task",
+              "gen_ai_evaluation_explanation (firstNotNull)": "How runs are failing"
+            },
+            "indexByName": {
+              "tracepress_key_task": 0,
+              "gen_ai_evaluation_explanation (firstNotNull)": 1
+            }
+          }
+        },
+        {
+          "id": "convertFieldType",
+          "options": {
+            "conversions": []
+          }
+        },
+        {
+          "id": "sortBy",
+          "options": {
+            "sort": [
+              {
+                "field": "Task"
+              }
+            ]
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "filterable": true,
+            "cellOptions": {
+              "type": "auto",
+              "wrapText": false
+            }
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Task"
+            },
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "regex",
+                    "options": {
+                      "pattern": ".*/(.*)",
+                      "result": {
+                        "text": "$1"
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "custom.width",
+                "value": 230
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      }
+    },
+    {
+      "id": 20,
+      "type": "row",
+      "title": "Failure modes",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 62,
+        "w": 24,
+        "h": 1
+      }
+    },
+    {
+      "id": 21,
+      "type": "barchart",
+      "title": "Failures by mode and model",
+      "gridPos": {
+        "x": 0,
+        "y": 63,
+        "w": 10,
+        "h": 11
+      },
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "expr": "sum by (gen_ai_evaluation_score_label, tracepress_model) (count_over_time({service_name=\"tracepress\"} | gen_ai_evaluation_name=\"failure\" | tracepress_model=~\"$model\" [$__range]))",
+          "queryType": "instant",
+          "format": "table"
+        }
+      ],
+      "description": "Each failed trial, diagnosed from the judge's notes, its last steps and its error.",
+      "transformations": [
+        {
+          "id": "groupingToMatrix",
+          "options": {
+            "columnField": "tracepress_model",
+            "rowField": "gen_ai_evaluation_score_label",
+            "valueField": "Value #A"
+          }
+        },
+        {
+          "id": "organize",
+          "options": {
+            "renameByName": {
+              "gen_ai_evaluation_score_label\\tracepress_model": "Mode"
+            }
+          }
+        },
+        {
+          "id": "sortBy",
+          "options": {
+            "sort": [
+              {
+                "field": "Mode"
+              }
+            ]
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "fillOpacity": 85,
+            "lineWidth": 0
+          },
           "decimals": 0,
           "min": 0
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "Copilot\\ Fusion"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "green"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "GPT\\-6\\.2\\ Astra"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "yellow"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "Gemini\\ 4\\ Carbon"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "blue"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "Kimi\\ K3\\.1\\ Pro"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "orange"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "Opus\\ 5\\.5"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "purple"
+                }
+              }
+            ]
+          }
+        ]
       },
       "options": {
+        "orientation": "horizontal",
+        "stacking": "normal",
+        "xField": "Mode",
+        "showValue": "never",
+        "barWidth": 0.7,
         "legend": {
           "displayMode": "list",
-          "placement": "bottom"
+          "placement": "bottom",
+          "showLegend": true
         },
         "tooltip": {
           "mode": "multi",
@@ -876,24 +2816,183 @@
       }
     },
     {
-      "id": 12,
+      "id": 22,
+      "type": "table",
+      "title": "Diagnoses, as failures land",
+      "gridPos": {
+        "x": 10,
+        "y": 63,
+        "w": 14,
+        "h": 11
+      },
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "expr": "{service_name=\"tracepress\"} | gen_ai_evaluation_name=\"failure\" | tracepress_model=~\"$model\" | line_format \".\"",
+          "queryType": "range",
+          "maxLines": 1000
+        }
+      ],
+      "description": "One line per failed trial.",
+      "transformations": [
+        {
+          "id": "extractFields",
+          "options": {
+            "source": "labels",
+            "replace": false
+          }
+        },
+        {
+          "id": "organize",
+          "options": {
+            "includeByName": {
+              "Time": true,
+              "tracepress_model": true,
+              "tracepress_key_task": true,
+              "gen_ai_evaluation_score_label": true,
+              "gen_ai_evaluation_explanation": true
+            },
+            "renameByName": {
+              "Time": "Finished",
+              "tracepress_model": "Model",
+              "tracepress_key_task": "Task",
+              "gen_ai_evaluation_score_label": "Mode",
+              "gen_ai_evaluation_explanation": "What went wrong"
+            },
+            "indexByName": {
+              "Time": 0,
+              "tracepress_model": 1,
+              "tracepress_key_task": 2,
+              "gen_ai_evaluation_score_label": 3,
+              "gen_ai_evaluation_explanation": 4
+            }
+          }
+        },
+        {
+          "id": "convertFieldType",
+          "options": {
+            "conversions": []
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "filterable": true,
+            "cellOptions": {
+              "type": "auto",
+              "wrapText": false
+            }
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Finished"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 90
+              },
+              {
+                "id": "unit",
+                "value": "time:HH:mm:ss"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Model"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 130
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Task"
+            },
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "regex",
+                    "options": {
+                      "pattern": ".*/(.*)",
+                      "result": {
+                        "text": "$1"
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "custom.width",
+                "value": 190
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Mode"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 190
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "sortBy": [
+          {
+            "displayName": "Finished",
+            "desc": true
+          }
+        ]
+      }
+    },
+    {
+      "id": 23,
       "type": "row",
-      "title": "Early warning: an LM judge reading every step as it happens",
+      "title": "Early warning",
       "collapsed": false,
       "gridPos": {
         "x": 0,
-        "y": 21,
+        "y": 74,
         "w": 24,
         "h": 1
       }
     },
     {
-      "id": 13,
+      "id": 24,
       "type": "table",
       "title": "Alerts, as they fire",
       "gridPos": {
         "x": 0,
-        "y": 22,
+        "y": 75,
         "w": 14,
         "h": 12
       },
@@ -908,9 +3007,9 @@
             "type": "loki",
             "uid": "loki"
           },
-          "expr": "{service_name=\"tracepress\"} | gen_ai_evaluation_name=\"early_warning\" | tracepress_model=~\"$model\" | tracepress_new_flag=\"true\"",
+          "expr": "{service_name=\"tracepress\"} | gen_ai_evaluation_name=\"early_warning\" | tracepress_model=~\"$model\" | tracepress_new_flag=\"true\" | line_format \".\"",
           "queryType": "range",
-          "maxLines": 500
+          "maxLines": 1000
         }
       ],
       "description": "The first time the judge flags a trial as stuck or heading for failure, while the trial is still running.",
@@ -964,7 +3063,11 @@
         "defaults": {
           "custom": {
             "align": "auto",
-            "filterable": true
+            "filterable": true,
+            "cellOptions": {
+              "type": "auto",
+              "wrapText": false
+            }
           }
         },
         "overrides": [
@@ -976,7 +3079,11 @@
             "properties": [
               {
                 "id": "custom.width",
-                "value": 170
+                "value": 90
+              },
+              {
+                "id": "unit",
+                "value": "time:HH:mm:ss"
               }
             ]
           },
@@ -988,7 +3095,7 @@
             "properties": [
               {
                 "id": "custom.width",
-                "value": 140
+                "value": 130
               }
             ]
           },
@@ -999,8 +3106,22 @@
             },
             "properties": [
               {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "regex",
+                    "options": {
+                      "pattern": ".*/(.*)",
+                      "result": {
+                        "text": "$1"
+                      }
+                    }
+                  }
+                ]
+              },
+              {
                 "id": "custom.width",
-                "value": 260
+                "value": 190
               }
             ]
           },
@@ -1030,12 +3151,12 @@
       }
     },
     {
-      "id": 14,
+      "id": 25,
       "type": "stat",
       "title": "Warnings that came true",
       "gridPos": {
         "x": 14,
-        "y": 22,
+        "y": 75,
         "w": 5,
         "h": 4
       },
@@ -1050,7 +3171,7 @@
             "type": "loki",
             "uid": "loki"
           },
-          "expr": "(sum(count_over_time({service_name=\"tracepress\"} | gen_ai_evaluation_name=\"warning_outcome\" | tracepress_model=~\"$model\" | gen_ai_evaluation_score_label=\"caught\" [1h])) or vector(0)) / ((sum(count_over_time({service_name=\"tracepress\"} | gen_ai_evaluation_name=\"warning_outcome\" | tracepress_model=~\"$model\" | gen_ai_evaluation_score_label=\"caught\" [1h])) or vector(0)) + (sum(count_over_time({service_name=\"tracepress\"} | gen_ai_evaluation_name=\"warning_outcome\" | tracepress_model=~\"$model\" | gen_ai_evaluation_score_label=\"false alarm\" [1h])) or vector(0)))",
+          "expr": "(sum(count_over_time({service_name=\"tracepress\"} | gen_ai_evaluation_name=\"warning_outcome\" | tracepress_model=~\"$model\" | gen_ai_evaluation_score_label=\"caught\" [$__range])) or vector(0)) / ((sum(count_over_time({service_name=\"tracepress\"} | gen_ai_evaluation_name=\"warning_outcome\" | tracepress_model=~\"$model\" | gen_ai_evaluation_score_label=\"caught\" [$__range])) or vector(0)) + (sum(count_over_time({service_name=\"tracepress\"} | gen_ai_evaluation_name=\"warning_outcome\" | tracepress_model=~\"$model\" | gen_ai_evaluation_score_label=\"false alarm\" [$__range])) or vector(0)))",
           "queryType": "instant"
         }
       ],
@@ -1099,12 +3220,12 @@
       }
     },
     {
-      "id": 15,
+      "id": 26,
       "type": "stat",
       "title": "Failures flagged",
       "gridPos": {
         "x": 19,
-        "y": 22,
+        "y": 75,
         "w": 5,
         "h": 4
       },
@@ -1119,7 +3240,7 @@
             "type": "loki",
             "uid": "loki"
           },
-          "expr": "(sum(count_over_time({service_name=\"tracepress\"} | gen_ai_evaluation_name=\"warning_outcome\" | tracepress_model=~\"$model\" | gen_ai_evaluation_score_label=\"caught\" [1h])) or vector(0)) / ((sum(count_over_time({service_name=\"tracepress\"} | gen_ai_evaluation_name=\"warning_outcome\" | tracepress_model=~\"$model\" | gen_ai_evaluation_score_label=\"caught\" [1h])) or vector(0)) + (sum(count_over_time({service_name=\"tracepress\"} | gen_ai_evaluation_name=\"warning_outcome\" | tracepress_model=~\"$model\" | gen_ai_evaluation_score_label=\"missed\" [1h])) or vector(0)))",
+          "expr": "(sum(count_over_time({service_name=\"tracepress\"} | gen_ai_evaluation_name=\"warning_outcome\" | tracepress_model=~\"$model\" | gen_ai_evaluation_score_label=\"caught\" [$__range])) or vector(0)) / ((sum(count_over_time({service_name=\"tracepress\"} | gen_ai_evaluation_name=\"warning_outcome\" | tracepress_model=~\"$model\" | gen_ai_evaluation_score_label=\"caught\" [$__range])) or vector(0)) + (sum(count_over_time({service_name=\"tracepress\"} | gen_ai_evaluation_name=\"warning_outcome\" | tracepress_model=~\"$model\" | gen_ai_evaluation_score_label=\"missed\" [$__range])) or vector(0)))",
           "queryType": "instant"
         }
       ],
@@ -1168,12 +3289,12 @@
       }
     },
     {
-      "id": 16,
+      "id": 27,
       "type": "stat",
-      "title": "Caught",
+      "title": "Trials flagged",
       "gridPos": {
         "x": 14,
-        "y": 26,
+        "y": 79,
         "w": 5,
         "h": 4
       },
@@ -1188,7 +3309,57 @@
             "type": "loki",
             "uid": "loki"
           },
-          "expr": "(sum(count_over_time({service_name=\"tracepress\"} | gen_ai_evaluation_name=\"warning_outcome\" | tracepress_model=~\"$model\" | gen_ai_evaluation_score_label=\"caught\" [1h])) or vector(0))",
+          "expr": "(sum(count_over_time({service_name=\"tracepress\"} | gen_ai_evaluation_name=\"early_warning\" | tracepress_model=~\"$model\" | tracepress_new_flag=\"true\" [$__range])) or vector(0))",
+          "queryType": "instant"
+        }
+      ],
+      "description": "Trials the judge has flagged so far.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "orange"
+          },
+          "noValue": "0"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false,
+          "fields": ""
+        },
+        "graphMode": "none",
+        "colorMode": "value",
+        "textMode": "value",
+        "justifyMode": "center"
+      }
+    },
+    {
+      "id": 28,
+      "type": "stat",
+      "title": "Caught",
+      "gridPos": {
+        "x": 19,
+        "y": 79,
+        "w": 5,
+        "h": 4
+      },
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "expr": "(sum(count_over_time({service_name=\"tracepress\"} | gen_ai_evaluation_name=\"warning_outcome\" | tracepress_model=~\"$model\" | gen_ai_evaluation_score_label=\"caught\" [$__range])) or vector(0))",
           "queryType": "instant"
         }
       ],
@@ -1218,12 +3389,12 @@
       }
     },
     {
-      "id": 17,
+      "id": 29,
       "type": "stat",
       "title": "False alarms",
       "gridPos": {
-        "x": 19,
-        "y": 26,
+        "x": 14,
+        "y": 83,
         "w": 5,
         "h": 4
       },
@@ -1238,7 +3409,7 @@
             "type": "loki",
             "uid": "loki"
           },
-          "expr": "(sum(count_over_time({service_name=\"tracepress\"} | gen_ai_evaluation_name=\"warning_outcome\" | tracepress_model=~\"$model\" | gen_ai_evaluation_score_label=\"false alarm\" [1h])) or vector(0))",
+          "expr": "(sum(count_over_time({service_name=\"tracepress\"} | gen_ai_evaluation_name=\"warning_outcome\" | tracepress_model=~\"$model\" | gen_ai_evaluation_score_label=\"false alarm\" [$__range])) or vector(0))",
           "queryType": "instant"
         }
       ],
@@ -1268,12 +3439,12 @@
       }
     },
     {
-      "id": 18,
+      "id": 30,
       "type": "stat",
-      "title": "Missed",
+      "title": "Failures missed",
       "gridPos": {
-        "x": 14,
-        "y": 30,
+        "x": 19,
+        "y": 83,
         "w": 5,
         "h": 4
       },
@@ -1288,11 +3459,11 @@
             "type": "loki",
             "uid": "loki"
           },
-          "expr": "(sum(count_over_time({service_name=\"tracepress\"} | gen_ai_evaluation_name=\"warning_outcome\" | tracepress_model=~\"$model\" | gen_ai_evaluation_score_label=\"missed\" [1h])) or vector(0))",
+          "expr": "(sum(count_over_time({service_name=\"tracepress\"} | gen_ai_evaluation_name=\"warning_outcome\" | tracepress_model=~\"$model\" | gen_ai_evaluation_score_label=\"missed\" [$__range])) or vector(0))",
           "queryType": "instant"
         }
       ],
-      "description": "Failed without a flag.",
+      "description": "Failed without ever being flagged.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -1315,280 +3486,6 @@
         "colorMode": "value",
         "textMode": "value",
         "justifyMode": "center"
-      }
-    },
-    {
-      "id": 19,
-      "type": "stat",
-      "title": "Clean passes",
-      "gridPos": {
-        "x": 19,
-        "y": 30,
-        "w": 5,
-        "h": 4
-      },
-      "datasource": {
-        "type": "loki",
-        "uid": "loki"
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "loki",
-            "uid": "loki"
-          },
-          "expr": "(sum(count_over_time({service_name=\"tracepress\"} | gen_ai_evaluation_name=\"warning_outcome\" | tracepress_model=~\"$model\" | gen_ai_evaluation_score_label=\"clean pass\" [1h])) or vector(0))",
-          "queryType": "instant"
-        }
-      ],
-      "description": "Passed without a flag.",
-      "fieldConfig": {
-        "defaults": {
-          "color": {
-            "mode": "fixed",
-            "fixedColor": "blue"
-          },
-          "noValue": "0"
-        },
-        "overrides": []
-      },
-      "options": {
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "values": false,
-          "fields": ""
-        },
-        "graphMode": "none",
-        "colorMode": "value",
-        "textMode": "value",
-        "justifyMode": "center"
-      }
-    },
-    {
-      "id": 20,
-      "type": "table",
-      "title": "Flagged trials and how they ended",
-      "gridPos": {
-        "x": 0,
-        "y": 34,
-        "w": 24,
-        "h": 9
-      },
-      "datasource": {
-        "type": "loki",
-        "uid": "loki"
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "loki",
-            "uid": "loki"
-          },
-          "expr": "{service_name=\"tracepress\"} | gen_ai_evaluation_name=\"warning_outcome\" | tracepress_model=~\"$model\" | tracepress_flagged=\"true\"",
-          "queryType": "range",
-          "maxLines": 500
-        }
-      ],
-      "description": "Every finished trial the judge flagged, with how it ended.",
-      "transformations": [
-        {
-          "id": "extractFields",
-          "options": {
-            "source": "labels",
-            "replace": false
-          }
-        },
-        {
-          "id": "organize",
-          "options": {
-            "includeByName": {
-              "Time": true,
-              "tracepress_model": true,
-              "tracepress_key_task": true,
-              "gen_ai_evaluation_score_label": true,
-              "tracepress_outcome": true,
-              "tracepress_first_flag_step": true,
-              "tracepress_steps_seen": true,
-              "gen_ai_evaluation_explanation": true
-            },
-            "renameByName": {
-              "Time": "Finished",
-              "tracepress_model": "Model",
-              "tracepress_key_task": "Task",
-              "gen_ai_evaluation_score_label": "Verdict",
-              "tracepress_outcome": "Outcome",
-              "tracepress_first_flag_step": "Flagged at step",
-              "tracepress_steps_seen": "Steps",
-              "gen_ai_evaluation_explanation": "Why it was flagged"
-            },
-            "indexByName": {
-              "Time": 0,
-              "tracepress_model": 1,
-              "tracepress_key_task": 2,
-              "gen_ai_evaluation_score_label": 3,
-              "tracepress_outcome": 4,
-              "tracepress_first_flag_step": 5,
-              "tracepress_steps_seen": 6,
-              "gen_ai_evaluation_explanation": 7
-            }
-          }
-        },
-        {
-          "id": "convertFieldType",
-          "options": {
-            "conversions": [
-              {
-                "targetField": "Flagged at step",
-                "destinationType": "number"
-              },
-              {
-                "targetField": "Steps",
-                "destinationType": "number"
-              }
-            ]
-          }
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "custom": {
-            "align": "auto",
-            "filterable": true
-          }
-        },
-        "overrides": [
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "Verdict"
-            },
-            "properties": [
-              {
-                "id": "custom.cellOptions",
-                "value": {
-                  "type": "color-background",
-                  "mode": "basic"
-                }
-              },
-              {
-                "id": "mappings",
-                "value": [
-                  {
-                    "type": "value",
-                    "options": {
-                      "caught": {
-                        "color": "green",
-                        "index": 0
-                      },
-                      "false alarm": {
-                        "color": "orange",
-                        "index": 1
-                      },
-                      "missed": {
-                        "color": "red",
-                        "index": 2
-                      },
-                      "clean pass": {
-                        "color": "blue",
-                        "index": 3
-                      }
-                    }
-                  }
-                ]
-              },
-              {
-                "id": "custom.width",
-                "value": 110
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "Finished"
-            },
-            "properties": [
-              {
-                "id": "custom.width",
-                "value": 170
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "Model"
-            },
-            "properties": [
-              {
-                "id": "custom.width",
-                "value": 140
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "Task"
-            },
-            "properties": [
-              {
-                "id": "custom.width",
-                "value": 260
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "Outcome"
-            },
-            "properties": [
-              {
-                "id": "custom.width",
-                "value": 90
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "Flagged at step"
-            },
-            "properties": [
-              {
-                "id": "custom.width",
-                "value": 120
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "Steps"
-            },
-            "properties": [
-              {
-                "id": "custom.width",
-                "value": 70
-              }
-            ]
-          }
-        ]
-      },
-      "options": {
-        "showHeader": true,
-        "cellHeight": "sm",
-        "sortBy": [
-          {
-            "displayName": "Finished",
-            "desc": true
-          }
-        ]
       }
     }
   ]
