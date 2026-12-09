@@ -3,7 +3,7 @@
 from . import pipelines, read, sinks, watch
 from .adapters import Adapter, from_pandas, from_rows, replay
 from .lm import LM, configure
-from .plan import GroupedTable, Table, acollect, collect, every, rows_to_pandas
+from .plan import GroupedTable, Table, acollect, ato, collect, every, rows_to_pandas, to
 from .rows import Closed, Row, RowAdded, RowUpdated
 from .schema import Schema
 from .server import connect
@@ -32,6 +32,7 @@ __all__ = [
     "Sink",
     "Table",
     "acollect",
+    "ato",
     "collect",
     "configure",
     "connect",
@@ -44,5 +45,6 @@ __all__ = [
     "replay",
     "rows_to_pandas",
     "sinks",
+    "to",
     "watch",
 ]

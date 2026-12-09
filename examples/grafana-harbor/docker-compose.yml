@@ -1,0 +1,11 @@
+# Grafana with Loki, Tempo and Prometheus, and an OpenTelemetry collector, in one container.
+#   docker compose up -d     then: uv run python live.py <trials dir>     and open localhost:3000
+services:
+  lgtm:
+    image: grafana/otel-lgtm:latest
+    ports:
+      - "3000:3000"   # Grafana (no login)
+      - "4318:4318"   # OTLP/HTTP: TracePress's sinks send here
+    volumes:
+      - ./provisioning/dashboards.yaml:/otel-lgtm/grafana/conf/provisioning/dashboards/tracepress-live.yaml:ro
+      - ./provisioning/dashboards:/otel-lgtm/dashboards:ro
