@@ -258,7 +258,8 @@ def test_optimize_sends_one_event_for_the_whole_search(sent, harbor_dir):
     assert props["ok"] and props["optimizer"] == "gepa" and props["step_op"] == "lm_reduce"
     assert props["metric"] == "column" and props["n_labels"] == 3 and props["budget"] == 20
     assert props["prompts_tried"] == report.tried and props["prompts_kept"] == report.candidates
-    assert props["lm_calls"] == report.lm_calls and props["val_after"] == round(report.val_after, 4)
+    assert props["lm_calls"] == report.lm_calls
+    assert "val_before" not in props and "val_after" not in props  # never the held-out scores
     assert "GOOD" not in json.dumps(props) and "loop" not in json.dumps(props)  # never the prompts
     tuned.collect()
     _wait()

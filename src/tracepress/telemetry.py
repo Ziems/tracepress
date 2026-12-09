@@ -453,8 +453,6 @@ def report_optimize(
                     "prompts_tried": result.tried,
                     "prompts_kept": result.candidates,
                     "lm_calls": result.lm_calls,
-                    "val_before": round(result.val_before, 4),
-                    "val_after": round(result.val_after, 4),
                 }
             )
         return out

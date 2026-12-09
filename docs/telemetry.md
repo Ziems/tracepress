@@ -39,8 +39,7 @@ one-time notice.
   the run recorded lineage.
 - For `optimize`: the optimizer, which kind of LM step was tuned, whether the metric is a
   column or a function, how many labels and held-out labels, the budget, how many prompts it
-  tried and kept, LM calls, duration and the held-out score before and after. Never the
-  prompts.
+  tried and kept, LM calls and duration. Never the scores or the prompts.
 - For the server: whether it listens only on this machine, whether it uses a token, keeps a
   limited history or has a default model, and each registered pipeline's operator counts.
   Never the address or the pipeline's code.
