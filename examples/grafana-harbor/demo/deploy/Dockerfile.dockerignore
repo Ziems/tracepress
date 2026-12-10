@@ -1,7 +1,0 @@
-*
-!pyproject.toml
-!uv.lock
-!README.md
-!src
-!examples/grafana-harbor/demo/play.py
-!LICENSE

@@ -23,6 +23,7 @@ The same pipeline runs on a finished batch or a live stream, and it's built on [
 
 :fire: *News* :fire:
 
+- [Dec 2026] **Watch an eval live**: five coding agents on Terminal-Bench, monitored in Grafana as they run: [**live demo**](https://dashboard-demo.tracepress.ai) · [**code**](https://github.com/Ziems/tracepress-live-eval)
 - [Dec 2026] **Sinks: send results to Grafana, Langfuse or any OpenTelemetry backend**, next to the traces they're about: [**docs**](https://docs.tracepress.ai/cookbooks/export)
 - [Nov 2026] **Lineage, cached reruns, GEPA prompt tuning and `tracepress serve`**: [**docs**](https://docs.tracepress.ai/quickstart#drill-down-and-rerun)
 - [Oct 2026] **TypeSafe's Jev is supported**: matches GPT-6-luna on Who&When Pro at about a third of the cost: [**docs**](https://docs.tracepress.ai/models#jev)

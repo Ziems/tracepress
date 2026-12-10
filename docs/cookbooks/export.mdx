@@ -98,6 +98,14 @@ uv run python examples/grafana/demo.py      # then open http://localhost:3000/d/
   Tempo's span metrics on the agents' own traces, so behaviour and verdicts sit side by side.
 - **Every result** in a table, and the problem runs in Tempo, each with the verdict inside.
 
+## A full case study: an eval, live
+
+[tracepress-live-eval](https://github.com/Ziems/tracepress-live-eval) monitors five coding agents
+on Terminal-Bench in Grafana as they run: a live leaderboard, an LM judge flagging runs that look
+stuck or headed for failure, and a diagnosis of every failure. It's a short script you can point
+at your own Harbor evals, and a copy plays on a loop at
+[dashboard-demo.tracepress.ai](https://dashboard-demo.tracepress.ai).
+
 It needs no Grafana plugins. The result panels read the OTLP sink's spans and logs, and the agent
 panels read the span metrics Tempo derives from the agents' traces.
 
