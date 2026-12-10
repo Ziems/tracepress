@@ -1,11 +1,11 @@
 """Replay a Terminal-Bench eval as if it were running right now, and watch it live in Grafana.
 
     docker compose up -d                       # Grafana + Loki + Tempo on :3000, OTLP on :4318
-    uv run python live.py ../../example_harbor_jobs/tb41_models/trials --speed 60
+    uv run python live.py ../../example_harbor_jobs/tb41_models/trials
 
 Five models' Terminal-Bench 4.1 runs, launched together: every trial starts within the first
 few minutes of the replay, and everything inside a trial (each step, its finish) keeps its
-real timing. `--speed 60` plays an hour of agent time in a minute.
+real timing. `--speed 12` (the default) plays five minutes of agent time in a minute.
 
 One TracePress run watches the stream and writes each of these to Grafana through the OTLP sink:
 
@@ -528,7 +528,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("trials", help="a Harbor trials directory, e.g. example_harbor_jobs/tb41_models/trials")
     parser.add_argument("--models", help="models.json, naming each trial's model (default: next to the job)")
-    parser.add_argument("--speed", type=float, default=60.0, help="replay speed; 60 = an hour per minute")
+    parser.add_argument("--speed", type=float, default=12.0, help="replay speed; 12 = five minutes per minute")
     parser.add_argument("--stagger", type=float, default=300.0, help="seconds over which each model's trials launch")
     parser.add_argument("--tasks", nargs="*", help="only these tasks")
     parser.add_argument("--limit", type=int, help="only the first N trials (for a cheap try)")

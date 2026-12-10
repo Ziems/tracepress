@@ -70,7 +70,7 @@
       },
       "options": {
         "mode": "markdown",
-        "content": "**Five coding agents on Terminal-Bench 4.1, monitored live.** Each model made 50 runs across 10 tasks in Harbor.\nTheir runs are replayed here as if launched together, an hour of agent time per minute. As each\nrun unfolds, [TracePress](https://github.com/Ziems/tracepress) reads its trace step by step: an LM\njudge watches for runs that look stuck or headed for failure, finished runs are scored and their\nfailures diagnosed, and every result streams into Grafana over OpenTelemetry as it happens."
+        "content": "**Five coding agents on Terminal-Bench 4.1, monitored live.** We ran each model on a set of Harbor\ntasks and replay those runs here, sped up, as if they all started together. As each run unfolds,\n[TracePress](https://github.com/Ziems/tracepress) reads its trace step by step: an LM judge watches\nfor runs that look stuck or headed for failure, finished runs are scored and their failures\ndiagnosed, and every result streams into Grafana over OpenTelemetry as it happens."
       }
     },
     {
@@ -810,7 +810,7 @@
         }
       ],
       "description": "Each model's pass rate over its finished trials, as the race goes on. The lead changes hands.",
-      "timeFrom": "15m",
+      "timeFrom": "45m",
       "fieldConfig": {
         "defaults": {
           "custom": {
@@ -2308,7 +2308,7 @@
           }
         ]
       },
-      "timeFrom": "2m",
+      "timeFrom": "10m",
       "hideTimeOverride": true
     },
     {

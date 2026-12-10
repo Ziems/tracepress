@@ -6,22 +6,22 @@ heading for failure, while they're still running.
 
 It's a replay of real runs (250 trials, 50 per model, from `example_harbor_jobs/tb41_models`),
 launched together: every trial starts in the first few minutes, and everything inside a trial
-keeps its recorded timing. `--speed 60` plays an hour of agent time per minute; the longest
-trial ends after about eight.
+keeps its recorded timing. The default `--speed 12` plays five minutes of agent time per minute;
+the longest trial ends after about 40. `--speed 60` gets through it in about eight.
 
 ## Run it
 
 ```bash
 cd examples/grafana-harbor
 docker compose up -d
-uv run python live.py ../../example_harbor_jobs/tb41_models/trials --speed 60
+uv run python live.py ../../example_harbor_jobs/tb41_models/trials
 ```
 
 Open <http://localhost:3000/d/tracepress-live-eval> while it plays. The judge needs
 `OPENROUTER_API_KEY` (in the environment or `.env`); `--no-judge` runs the leaderboard alone.
 
 The judge makes one LM call per step, about 22,000 for all 250 trials: roughly $4 on
-GPT-6 Luna. Cold, those calls can't keep up with 60x, so warm the cache once (as fast as the
+GPT-6 Luna. Cold, those calls can't keep up with the replay, so warm the cache once (as fast as the
 model allows, about 15 minutes), and every replay after that is free and identical:
 
 ```bash

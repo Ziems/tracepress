@@ -69,7 +69,7 @@ services:
       PYTHONUNBUFFERED: "1"       # progress shows in the loop's log as it happens
     volumes:
       - ${RECORDING:?set RECORDING in .env}:/race.pkl.gz:ro
-    command: ["python", "play.py", "/race.pkl.gz", "--otlp", "http://backend:4318"]
+    command: ["python", "play.py", "/race.pkl.gz", "--otlp", "http://backend:4318", "--slower", "${SLOWER:-1}"]
 
 volumes:
   grafana-data:

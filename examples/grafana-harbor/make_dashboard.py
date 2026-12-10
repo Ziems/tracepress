@@ -362,7 +362,7 @@ panel(
         )
     ],
     description="Each model's pass rate over its finished trials, as the race goes on. The lead changes hands.",
-    timeFrom="15m",  # about one race and its results; each point still counts the hour before it
+    timeFrom="45m",  # about one race and its results; each point still counts the hour before it
     fieldConfig={
         "defaults": {
             "custom": {"lineWidth": 2, "fillOpacity": 0, "showPoints": "never", "lineInterpolation": "stepAfter"},
@@ -610,7 +610,7 @@ log_table(
         ),
     ],
     max_lines=4000,
-    timeFrom="2m",  # recent updates only: a trial with none in 2m (2 agent-hours at 60x) is done
+    timeFrom="10m",  # recent updates only: a trial with none in 10m (2 agent-hours at 12x) is done
     hideTimeOverride=True,
 )
 
@@ -776,11 +776,11 @@ stat("Failures missed", (19, 83, 5, 4), count(MISSED), "Failed without ever bein
 
 # --- What this is, above everything else --------------------------------------------------------
 INTRO = """\
-**Five coding agents on Terminal-Bench 4.1, monitored live.** Each model made 50 runs across 10 tasks in Harbor.
-Their runs are replayed here as if launched together, an hour of agent time per minute. As each
-run unfolds, [TracePress](https://github.com/Ziems/tracepress) reads its trace step by step: an LM
-judge watches for runs that look stuck or headed for failure, finished runs are scored and their
-failures diagnosed, and every result streams into Grafana over OpenTelemetry as it happens."""
+**Five coding agents on Terminal-Bench 4.1, monitored live.** We ran each model on a set of Harbor
+tasks and replay those runs here, sped up, as if they all started together. As each run unfolds,
+[TracePress](https://github.com/Ziems/tracepress) reads its trace step by step: an LM judge watches
+for runs that look stuck or headed for failure, finished runs are scored and their failures
+diagnosed, and every result streams into Grafana over OpenTelemetry as it happens."""
 INTRO_HEIGHT = 3
 for p in panels:
     p["gridPos"]["y"] += INTRO_HEIGHT

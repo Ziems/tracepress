@@ -8,15 +8,18 @@ have no public port, so nobody can send results in.
 The race is computed once, where there's CPU to spare, and recorded: `live.py --record` saves every
 write to Grafana with its timing. The server only plays that back with `../play.py`, which takes
 almost no CPU, no trial data and no API key. Each loop recreates the backend (a clean Loki), plays
-the race (about 8 minutes) and holds the final results on screen (`HOLD`, 7 minutes by default).
+the race (about 40 minutes) and holds the final results on screen (`HOLD`, 7 minutes by default).
 
 ## Record a race
 
 ```bash
 cd ..
 uv run python live.py <trials> --warm                              # once: fills the LM cache
-uv run python live.py <trials> --record race.pkl.gz                 # the race at 60x, about 8 minutes
+uv run python live.py <trials> --record race.pkl.gz                 # the race at 12x, about 40 minutes
 ```
+
+To save time, record at `--speed 60` (about 8 minutes) and set `SLOWER=5` in `.env`: the
+server then stretches its timing back to 12x.
 
 ## Run the server
 
