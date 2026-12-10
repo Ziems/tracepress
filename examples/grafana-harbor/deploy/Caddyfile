@@ -1,0 +1,8 @@
+# HTTPS (certificates from Let's Encrypt, automatically) for the public name; plain :80 locally.
+{$SITE_ADDRESS} {
+	encode gzip
+	# Open on the dashboard, full screen.
+	@root path /
+	redir @root /d/tracepress-live-eval/?kiosk 302
+	reverse_proxy grafana:3000
+}

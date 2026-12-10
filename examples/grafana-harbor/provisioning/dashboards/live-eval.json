@@ -6,7 +6,7 @@
   ],
   "timezone": "browser",
   "editable": true,
-  "refresh": "5s",
+  "refresh": "10s",
   "time": {
     "from": "now-1h",
     "to": "now"

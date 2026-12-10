@@ -27,7 +27,9 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import gzip
 import json
+import pickle
 import time
 from collections import deque
 from datetime import UTC, datetime
@@ -461,6 +463,29 @@ SINK_OPTIONS = {
 }
 
 
+class Recording(tp.Sink):
+    """Passes rows on to `sink` and notes each write's moment, for play.py to send again later."""
+
+    def __init__(self, sink: tp.Sink, name: str, events: list, t0: float):
+        self.sink, self.name, self.events, self.t0 = sink, name, events, t0
+        self.finals_only = sink.finals_only
+
+    async def open(self, schema, pipeline):
+        self.events.append((0.0, self.name, "open", schema))
+        await self.sink.open(schema, pipeline)
+
+    async def write(self, rows):
+        self.events.append((time.monotonic() - self.t0, self.name, "write", rows))
+        await self.sink.write(rows)
+
+    async def closed(self, prefix):
+        self.events.append((time.monotonic() - self.t0, self.name, "closed", prefix))
+        await self.sink.closed(prefix)
+
+    async def close(self):
+        await self.sink.close()
+
+
 async def main(args: argparse.Namespace) -> None:
     trials_dir = Path(args.trials)
     models_file = Path(args.models) if args.models else trials_dir.parent.parent / "models.json"
@@ -483,9 +508,20 @@ async def main(args: argparse.Namespace) -> None:
     sinks = {
         table: tp.sinks.otlp(args.otlp, name=name, **SINK_OPTIONS.get(name, {})) for name, table in outputs.items()
     }
+    events: list = []
+    if args.record:
+        start = time.monotonic()
+        sinks = {
+            table: Recording(sink, name, events, start) for (name, table), sink in zip(outputs.items(), sinks.values())
+        }
     for name, stats in zip(outputs, await tp.ato(sinks)):
         print(name, stats)
     print(tp.last_run())
+    if args.record:
+        options = {name: SINK_OPTIONS.get(name, {}) for name in outputs}
+        with gzip.open(args.record, "wb") as f:
+            pickle.dump({"options": options, "events": events}, f)
+        print(f"recorded {len(events)} writes to {args.record}: play them with play.py")
 
 
 if __name__ == "__main__":
@@ -501,4 +537,5 @@ if __name__ == "__main__":
     parser.add_argument("--lm", default="openrouter:openai/gpt-6-luna", help="the judge's model")
     parser.add_argument("--no-judge", action="store_true", help="skip the LM judge (no API key needed)")
     parser.add_argument("--warm", action="store_true", help="make every LM call into the cache, send nothing")
+    parser.add_argument("--record", help="also save what's sent, with its timing, to this file (for play.py)")
     asyncio.run(main(parser.parse_args()))

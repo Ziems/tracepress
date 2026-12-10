@@ -771,7 +771,7 @@ dashboard = {
     "tags": ["tracepress"],
     "timezone": "browser",
     "editable": True,
-    "refresh": "5s",
+    "refresh": "10s",
     "time": {"from": "now-1h", "to": "now"},
     "schemaVersion": 39,
     "templating": {"list": [MODEL_VARIABLE]},

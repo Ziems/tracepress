@@ -1,0 +1,76 @@
+# A public, watch-only copy of the live eval: the race replays on a loop and anyone with the link
+# can watch; nobody can edit. See README.md.
+#
+#   grafana   what visitors see: anonymous read-only Grafana, never restarted
+#   loki-cache  shares Loki's answers among viewers (see loki_cache.py)
+#   backend   Loki, Tempo and the OTLP collector (otel-lgtm), recreated before each race to start clean
+#   caddy     HTTPS for $SITE_ADDRESS, proxying to grafana only (the backend has no public port)
+#   replay    one race: play.py sending a race recorded with live.py --record (run by loop.sh)
+services:
+  grafana:
+    image: grafana/grafana:13.3.2
+    restart: unless-stopped
+    environment:
+      GF_SERVER_ROOT_URL: ${PUBLIC_URL:-http://localhost:8080}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?set GRAFANA_ADMIN_PASSWORD in .env}
+      GF_AUTH_ANONYMOUS_ENABLED: "true"       # visitors need no login...
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer      # ...and can only view
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_USERS_VIEWERS_CAN_EDIT: "false"
+      GF_EXPLORE_ENABLED: "false"
+      GF_DASHBOARDS_MIN_REFRESH_INTERVAL: 10s   # with loki-cache, sets what each refresh costs
+      GF_SNAPSHOTS_ENABLED: "false"
+      GF_PUBLIC_DASHBOARDS_ENABLED: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_NEWS_NEWS_FEED_ENABLED: "false"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/live-eval.json
+    volumes:
+      - ./grafana/datasources.yaml:/etc/grafana/provisioning/datasources/tracepress.yaml:ro
+      - ./grafana/dashboards.yaml:/etc/grafana/provisioning/dashboards/tracepress.yaml:ro
+      - ../provisioning/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+
+  backend:
+    image: grafana/otel-lgtm:latest
+    restart: unless-stopped
+    expose: ["3100", "4318"]   # Loki, OTLP/HTTP: reachable by grafana and replay only
+
+  loki-cache:
+    image: deploy-replay           # the replay's image has aiohttp
+    build:
+      context: ../../..
+      dockerfile: examples/grafana-harbor/deploy/Dockerfile
+    restart: unless-stopped
+    volumes:
+      - ./loki_cache.py:/app/loki_cache.py:ro
+    environment:
+      BUCKET: "10"                  # seconds: matches the minimum refresh
+      DEBUG: ${LOKI_CACHE_DEBUG:-}   # print the first requests
+    command: ["python", "loki_cache.py"]
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports: ["${HTTP_PORT:-80}:80", "443:443"]
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:-:80}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+
+  replay:
+    profiles: ["replay"]
+    build:
+      context: ../../..
+      dockerfile: examples/grafana-harbor/deploy/Dockerfile
+    environment:
+      TRACEPRESS_TELEMETRY: "0"   # a looping demo would flood the usage stats
+      PYTHONUNBUFFERED: "1"       # progress shows in the loop's log as it happens
+    volumes:
+      - ${RECORDING:?set RECORDING in .env}:/race.pkl.gz:ro
+    command: ["python", "play.py", "/race.pkl.gz", "--otlp", "http://backend:4318"]
+
+volumes:
+  grafana-data:
+  caddy-data:

@@ -87,6 +87,14 @@ the counts of caught failures, false alarms and missed failures.
 `make_dashboard.py [models.json]` writes `provisioning/dashboards/live-eval.json`; Grafana reloads it within
 seconds of a change.
 
+## Share it
+
+To let people watch without installing anything, record a race once with
+`live.py <trials> --record race.pkl.gz` and play it on a loop on a small server: `play.py` sends
+the recording to Grafana at the pace it was recorded, with no LM calls and almost no CPU.
+`deploy/` has the setup: anonymous read-only Grafana behind HTTPS, a cache that lets viewers
+share queries, and the loop. A copy runs at https://dashboard-demo.tracepress.ai.
+
 ## Notes
 
 - Costs are the harness's own `cost_usd`; GPT-6.2 Astra's runs report none.
