@@ -197,8 +197,13 @@ def organize(columns: dict) -> dict:
     }
 
 
+# Rows newest first, so "first per key" is the latest. Loki sends them that way within a stream, but
+# Grafana puts streams one after another, so a race split across streams would otherwise mix them.
+NEWEST_FIRST = {"id": "sortBy", "options": {"sort": [{"field": "Time", "desc": True}]}}
+
+
 def latest_by(key: str, columns) -> dict:
-    """One row per `key`, with each column's newest value (Loki returns newest first)."""
+    """One row per `key`, with each column's newest value (rows come sorted by NEWEST_FIRST)."""
     fields = {key: {"operation": "groupby", "aggregations": []}}
     fields |= {c: {"operation": "aggregate", "aggregations": ["firstNotNull"]} for c in columns}
     return {"id": "groupBy", "options": {"fields": fields}}
@@ -243,6 +248,7 @@ def log_table(
         description=desc,
         transformations=[
             {"id": "extractFields", "options": {"source": "labels", "replace": False}},
+            NEWEST_FIRST,
             *between,
             organize(columns),
             {
@@ -449,6 +455,7 @@ def frontier(title, grid, field, axis, flag, unit, desc, drop_zero=False):
     query = {"expr": FRONTIER + ' | line_format "."', "queryType": "range", "maxLines": 2000}
     transformations = [
         {"id": "extractFields", "options": {"source": "labels", "replace": False}},
+        NEWEST_FIRST,
         newest,
         numbers,
         *([drop_zero_cost()] if drop_zero else []),
