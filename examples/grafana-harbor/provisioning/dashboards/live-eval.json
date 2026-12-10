@@ -787,13 +787,14 @@
             "type": "loki",
             "uid": "loki"
           },
-          "expr": "(sum by (tracepress_model) (count_over_time({service_name=\"tracepress\"} | gen_ai_evaluation_name=\"trial_result\" | tracepress_model=~\"$model\" | tracepress_passed=\"true\" [$__range])) or 0 * sum by (tracepress_model) (count_over_time({service_name=\"tracepress\"} | gen_ai_evaluation_name=\"trial_result\" | tracepress_model=~\"$model\" [$__range]))) / sum by (tracepress_model) (count_over_time({service_name=\"tracepress\"} | gen_ai_evaluation_name=\"trial_result\" | tracepress_model=~\"$model\" [$__range]))",
+          "expr": "(sum by (tracepress_model) (count_over_time({service_name=\"tracepress\"} | gen_ai_evaluation_name=\"trial_result\" | tracepress_model=~\"$model\" | tracepress_passed=\"true\" [1h])) or 0 * sum by (tracepress_model) (count_over_time({service_name=\"tracepress\"} | gen_ai_evaluation_name=\"trial_result\" | tracepress_model=~\"$model\" [1h]))) / sum by (tracepress_model) (count_over_time({service_name=\"tracepress\"} | gen_ai_evaluation_name=\"trial_result\" | tracepress_model=~\"$model\" [1h]))",
           "queryType": "range",
           "legendFormat": "{{tracepress_model}}",
           "step": "10s"
         }
       ],
       "description": "Each model's pass rate over its finished trials, as the race goes on. The lead changes hands.",
+      "timeFrom": "15m",
       "fieldConfig": {
         "defaults": {
           "custom": {

@@ -349,18 +349,20 @@ panel(
     },
     options={"showHeader": True, "cellHeight": "md"},
 )
+RESULTS_1H = count(RESULT, "tracepress_model", "1h")
 panel(
     "timeseries",
     "Pass rate so far, by model",
     (0, 21, 8, 9),
     [
         series(
-            f"{with_zeros(count(PASSED, 'tracepress_model'), BY_MODEL_RESULTS)} / {BY_MODEL_RESULTS}",
+            f"{with_zeros(count(PASSED, 'tracepress_model', '1h'), RESULTS_1H)} / {RESULTS_1H}",
             "{{tracepress_model}}",
             step="10s",
         )
     ],
     description="Each model's pass rate over its finished trials, as the race goes on. The lead changes hands.",
+    timeFrom="15m",  # about one race and its results; each point still counts the hour before it
     fieldConfig={
         "defaults": {
             "custom": {"lineWidth": 2, "fillOpacity": 0, "showPoints": "never", "lineInterpolation": "stepAfter"},
