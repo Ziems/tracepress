@@ -7,6 +7,8 @@ step by step, and a diagnosis of every failure.
 Then open http://localhost:3000/d/tracepress-live-eval. The demo replays five models' finished
 Terminal-Bench runs as if they were running now (see replay.py); `source()` below shows how to
 watch live agents instead. Everything else works the same either way.
+
+TracePress: https://github.com/Ziems/tracepress    Docs: https://docs.tracepress.ai
 """
 
 from __future__ import annotations
@@ -62,6 +64,8 @@ def results(runs: tp.Table) -> tp.Table:
     ).select("model", "reward", "passed", "outcome", "cost_usd", "minutes", "exception_type", "exception_message")
 
 
+# The judge's instructions. Edit them, or tune them against runs you've labeled (e.g. which runs
+# failed) with `.optimize(labels, metric=...)`: https://docs.tracepress.ai/cookbooks/optimize
 JUDGE = (
     "You are watching an AI coding agent work on a terminal task, live, one step at a time. "
     "The first step is the task it was given. `previous_notes` is your running note on the run so far. "

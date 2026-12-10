@@ -774,26 +774,52 @@ stat("Caught", (19, 79, 5, 4), count(CAUGHT), "Flagged, and it failed.", color="
 stat("False alarms", (14, 83, 5, 4), count(FALSE_ALARM), "Flagged, but it passed.", color="orange")
 stat("Failures missed", (19, 83, 5, 4), count(MISSED), "Failed without ever being flagged.", color="red")
 
-# --- What this is, above everything else --------------------------------------------------------
-INTRO = """\
+# --- Notes: what the dashboard shows, in words ----------------------------------------------------
+
+DOCS = "https://docs.tracepress.ai"
+
+
+def note(text: str, y: int, h: int) -> None:
+    """A full-width text note at row `y`, `h` rows tall; everything from `y` down moves down to fit."""
+    for p in panels:
+        if p["gridPos"]["y"] >= y:
+            p["gridPos"]["y"] += h
+    panels.append(
+        {
+            "id": len(panels) + 1,
+            "type": "text",
+            "title": "",
+            "transparent": True,
+            "gridPos": {"x": 0, "y": y, "w": 24, "h": h},
+            "options": {"mode": "markdown", "content": text},
+        }
+    )
+
+
+# Below the "Early warning" row's header (row 74), before its panels.
+note(
+    f"""\
+**How well is the judge catching failures early?** Each alert fires while its run is still going. As
+runs finish, the judge's calls are scored against how they ended: how often its warnings came true
+(precision), how many failures it flagged (recall), and the failures it caught, missed or raised
+false alarms on. Those outcomes are labels: [tune the judge's prompt with `optimize`]({DOCS}/cookbooks/optimize)
+against them, and the next runs are watched by a judge that catches more failures, with fewer false
+alarms, while they happen.""",
+    75,
+    3,
+)
+
+# Above everything.
+note(
+    f"""\
 **Five coding agents on Terminal-Bench 4.1, monitored live.** We ran each model on a set of Harbor
 tasks and replay those runs here, sped up, as if they all started together. As each run unfolds,
 [TracePress](https://github.com/Ziems/tracepress) reads its trace step by step: an LM judge watches
 for runs that look stuck or headed for failure, finished runs are scored and their failures
-diagnosed, and every result streams into Grafana over OpenTelemetry as it happens."""
-INTRO_HEIGHT = 3
-for p in panels:
-    p["gridPos"]["y"] += INTRO_HEIGHT
-panels.insert(
+diagnosed, and every result streams into Grafana over OpenTelemetry as it happens.
+[Docs]({DOCS}) · [This dashboard's code](https://github.com/Ziems/tracepress/tree/main/examples/grafana-harbor)""",
     0,
-    {
-        "id": len(panels) + 1,
-        "type": "text",
-        "title": "",
-        "transparent": True,
-        "gridPos": {"x": 0, "y": 0, "w": 24, "h": INTRO_HEIGHT},
-        "options": {"mode": "markdown", "content": INTRO},
-    },
+    3,
 )
 
 dashboard = {

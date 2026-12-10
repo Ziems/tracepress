@@ -2,7 +2,8 @@
 
 Results as they land, an LM judge that reads every step and flags runs that look stuck or headed
 for failure while they're still running, and a diagnosis of every failure: all streamed into
-Grafana as it happens.
+Grafana as it happens. Built with [TracePress](https://github.com/Ziems/tracepress)
+([docs](https://docs.tracepress.ai)).
 
 The demo replays five models' Terminal-Bench 4.1 runs in Harbor (250 trials, from
 `example_harbor_jobs/tb41_models`) as if they were running right now. A copy runs at
@@ -57,7 +58,10 @@ reward, so in `results()` count `status == "ok"` as a pass, or join your own sco
 model id Harbor recorded.
 
 **Change what the judge looks for.** `JUDGE` is a plain prompt and `FAILURE_MODES` a plain list:
-edit them. Any `lm_fold`, `lm_map` or `lm_reduce` you add becomes another output; give it a name in
+edit them. Or let TracePress tune the prompt: the Early warning section's outcomes (did a run the
+judge flagged actually fail?) are labels for
+[`optimize`](https://docs.tracepress.ai/cookbooks/optimize), which rewrites the judge's
+instructions to catch more failures with fewer false alarms. Any `lm_fold`, `lm_map` or `lm_reduce` you add becomes another output; give it a name in
 `build()` and it streams to Grafana with the rest.
 
 ## The dashboard
@@ -94,6 +98,15 @@ Grafana fresh with `docker compose up -d --force-recreate`, so two replays don't
 To host a copy anyone can watch, see [`demo/deploy`](demo/deploy/README.md): a race is recorded
 once (`demo/record.py`) and played on a loop on a small server (`demo/play.py`), behind read-only
 Grafana.
+
+## Learn more
+
+- [Quickstart](https://docs.tracepress.ai/quickstart): TracePress in five minutes.
+- [Live monitoring](https://docs.tracepress.ai/cookbooks/live): `lm_fold`, `emit="update"` and
+  live sources.
+- [Send results to Grafana and other backends](https://docs.tracepress.ai/cookbooks/export): the
+  OTLP sink used here.
+- [Tune a prompt with `optimize`](https://docs.tracepress.ai/cookbooks/optimize).
 
 ## Notes
 

@@ -58,22 +58,6 @@
   },
   "panels": [
     {
-      "id": 31,
-      "type": "text",
-      "title": "",
-      "transparent": true,
-      "gridPos": {
-        "x": 0,
-        "y": 0,
-        "w": 24,
-        "h": 3
-      },
-      "options": {
-        "mode": "markdown",
-        "content": "**Five coding agents on Terminal-Bench 4.1, monitored live.** We ran each model on a set of Harbor\ntasks and replay those runs here, sped up, as if they all started together. As each run unfolds,\n[TracePress](https://github.com/Ziems/tracepress) reads its trace step by step: an LM judge watches\nfor runs that look stuck or headed for failure, finished runs are scored and their failures\ndiagnosed, and every result streams into Grafana over OpenTelemetry as it happens."
-      }
-    },
-    {
       "id": 1,
       "type": "row",
       "title": "Leaderboard",
@@ -3075,7 +3059,7 @@
       "title": "Alerts, as they fire",
       "gridPos": {
         "x": 0,
-        "y": 78,
+        "y": 81,
         "w": 14,
         "h": 12
       },
@@ -3250,7 +3234,7 @@
       "title": "Warnings that came true",
       "gridPos": {
         "x": 14,
-        "y": 78,
+        "y": 81,
         "w": 5,
         "h": 4
       },
@@ -3319,7 +3303,7 @@
       "title": "Failures flagged",
       "gridPos": {
         "x": 19,
-        "y": 78,
+        "y": 81,
         "w": 5,
         "h": 4
       },
@@ -3388,7 +3372,7 @@
       "title": "Trials flagged",
       "gridPos": {
         "x": 14,
-        "y": 82,
+        "y": 85,
         "w": 5,
         "h": 4
       },
@@ -3438,7 +3422,7 @@
       "title": "Caught",
       "gridPos": {
         "x": 19,
-        "y": 82,
+        "y": 85,
         "w": 5,
         "h": 4
       },
@@ -3488,7 +3472,7 @@
       "title": "False alarms",
       "gridPos": {
         "x": 14,
-        "y": 86,
+        "y": 89,
         "w": 5,
         "h": 4
       },
@@ -3538,7 +3522,7 @@
       "title": "Failures missed",
       "gridPos": {
         "x": 19,
-        "y": 86,
+        "y": 89,
         "w": 5,
         "h": 4
       },
@@ -3580,6 +3564,38 @@
         "colorMode": "value",
         "textMode": "value",
         "justifyMode": "center"
+      }
+    },
+    {
+      "id": 31,
+      "type": "text",
+      "title": "",
+      "transparent": true,
+      "gridPos": {
+        "x": 0,
+        "y": 78,
+        "w": 24,
+        "h": 3
+      },
+      "options": {
+        "mode": "markdown",
+        "content": "**How well is the judge catching failures early?** Each alert fires while its run is still going. As\nruns finish, the judge's calls are scored against how they ended: how often its warnings came true\n(precision), how many failures it flagged (recall), and the failures it caught, missed or raised\nfalse alarms on. Those outcomes are labels: [tune the judge's prompt with `optimize`](https://docs.tracepress.ai/cookbooks/optimize)\nagainst them, and the next runs are watched by a judge that catches more failures, with fewer false\nalarms, while they happen."
+      }
+    },
+    {
+      "id": 32,
+      "type": "text",
+      "title": "",
+      "transparent": true,
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 3
+      },
+      "options": {
+        "mode": "markdown",
+        "content": "**Five coding agents on Terminal-Bench 4.1, monitored live.** We ran each model on a set of Harbor\ntasks and replay those runs here, sped up, as if they all started together. As each run unfolds,\n[TracePress](https://github.com/Ziems/tracepress) reads its trace step by step: an LM judge watches\nfor runs that look stuck or headed for failure, finished runs are scored and their failures\ndiagnosed, and every result streams into Grafana over OpenTelemetry as it happens.\n[Docs](https://docs.tracepress.ai) \u00b7 [This dashboard's code](https://github.com/Ziems/tracepress/tree/main/examples/grafana-harbor)"
       }
     }
   ]
