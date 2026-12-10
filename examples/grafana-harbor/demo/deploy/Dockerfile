@@ -7,4 +7,4 @@ COPY pyproject.toml uv.lock README.md LICENSE ./
 COPY src ./src
 RUN uv sync --frozen --no-dev --no-editable
 ENV PATH=/app/.venv/bin:$PATH
-COPY examples/grafana-harbor/play.py ./
+COPY examples/grafana-harbor/demo/play.py ./

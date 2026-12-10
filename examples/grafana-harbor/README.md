@@ -1,103 +1,104 @@
-# Watch an eval live in Grafana
+# Monitor agent runs live in Grafana
 
-Five models race through Terminal-Bench 4.1, live: a leaderboard that fills in as trials
-finish, and an LM judge that reads every step as it happens and flags runs that are stuck or
-heading for failure, while they're still running.
+Results as they land, an LM judge that reads every step and flags runs that look stuck or headed
+for failure while they're still running, and a diagnosis of every failure: all streamed into
+Grafana as it happens.
 
-It's a replay of real runs (250 trials, 50 per model, from `example_harbor_jobs/tb41_models`),
-launched together: every trial starts in the first few minutes, and everything inside a trial
-keeps its recorded timing. The default `--speed 12` plays five minutes of agent time per minute;
-the longest trial ends after about 40. `--speed 60` gets through it in about eight.
+The demo replays five models' Terminal-Bench 4.1 runs in Harbor (250 trials, from
+`example_harbor_jobs/tb41_models`) as if they were running right now. A copy runs at
+https://dashboard-demo.tracepress.ai.
 
 ## Run it
 
 ```bash
 cd examples/grafana-harbor
-docker compose up -d
-uv run python live.py ../../example_harbor_jobs/tb41_models/trials
+docker compose up -d                                                    # Grafana on :3000
+uv run python monitor.py ../../example_harbor_jobs/tb41_models/trials --sample 1
 ```
 
 Open <http://localhost:3000/d/tracepress-live-eval> while it plays. The judge needs
-`OPENROUTER_API_KEY` (in the environment or `.env`); `--no-judge` runs the leaderboard alone.
-
-The judge makes one LM call per step, about 22,000 for all 250 trials: roughly $4 on
-GPT-6 Luna. Cold, those calls can't keep up with the replay, so warm the cache once (as fast as the
-model allows, about 15 minutes), and every replay after that is free and identical:
-
-```bash
-uv run python live.py ../../example_harbor_jobs/tb41_models/trials --warm   # every LM call, into the cache
-uv run python live.py ../../example_harbor_jobs/tb41_models/trials          # replays with the cached verdicts
-uv run python stats.py ../../example_harbor_jobs/tb41_models/trials         # how good the warnings were
-```
-
-`--per-cell 1` tries it on a 50-trial sample first (one trial per model per task: about 4,600
-judge calls, $0.65 to warm). The dashboard shows the time picker's range (the last hour by default): widen it to see a
-replay that ended earlier. Before replaying again, start Grafana fresh with
-`docker compose up -d --force-recreate`, so two replays don't add up.
-
-## The dashboard
-
-**Leaderboard.** Launched, running and finished; pass rate and spend so far, and spend on failed
-runs. Donuts of passed, failed and still running: all trials, and one per model. *Can you call it
-yet?*: each model's pass rate so far between its worst case (every unfinished trial fails) and
-best case (every one passes). Fast trials finish first, so the early leaderboard misleads; the
-ranges show when an order is settled. Pass rate over time shows the lead changing hands, and two
-Pareto frontiers plot each model's pass rate against its time and cost per trial, with a dashed
-line through the models no other beats on both; it redraws as results land.
-
-**Running now.** Every running trial with how long it's been going, its step count, and the
-judge's latest note on it. Stragglers rise to the top.
-
-**Tasks.** A task board (each model's pass rate on each task), a one-line summary of what each
-task asks, and per task a running summary of how runs are failing on it, rewritten as each
-failure lands.
-
-**Failure modes.** Each failed trial diagnosed from the judge's notes, its last steps and its
-error (claimed success with a wrong answer, gave up, ran out of time, looped, broke the
-environment, ...), as bars by model and a feed of one-line diagnoses.
-
-**Early warning.** Each alert as it fires, while the trial is still running; then, as trials
-finish, how often warnings came true (precision), how many failures were flagged (recall), and
-the counts of caught failures, false alarms and missed failures.
+`OPENROUTER_API_KEY` (in the environment or `.env`); `--no-judge` shows results alone, no key
+needed. `--sample 1` replays one run per model per task (50 runs, about $0.65 of judge calls);
+leave it out for all 250 (about $4, and fill the cache first, below, so the judge keeps up).
 
 ## How it works
 
-`live.py` is one TracePress run with eight outputs, each sent to Grafana by the OTLP sink:
+[`monitor.py`](monitor.py) is the whole monitor, in three parts:
 
-| Output | What it is | Becomes |
-|---|---|---|
-| `trial_started` | a trial's first step | launched / running counts |
-| `trial_result` | `src.trials`, when each finishes | the leaderboard |
-| `frontier` | every model's point after each result, `explode`d from a running tally | the Pareto frontiers |
-| `early_warning` | an `lm_fold` over each trial's steps, `emit="update"` | the alert feed |
-| `warning_outcome` | the judge's final verdict joined to the trial's result | caught / missed / precision |
-| `task_summary` | an `lm_map` over each task's first step | what each task asks |
-| `failure` | an `lm_map` over each failed trial's judge notes and last steps | failure modes |
-| `task_story` | an `lm_reduce` over each task's failures, `emit="update"` | how runs fail per task |
+1. **Where the runs come from.** `source()` returns a stream of steps and finished runs. Here,
+   a replay of finished Harbor trials ([`replay.py`](replay.py) makes them look live).
+2. **What to watch.**
+   - `results()`: one row per finished run, with pass or fail, cost and time.
+   - `judge()`: an `lm_fold` over each run's steps. It carries its notes from step to step and,
+     with `emit="update"`, sends a new verdict after every step, so a warning shows up mid-run.
+   - `diagnose()`: an `lm_map` over each failed run's notes and last steps, picking a failure mode
+     and saying why in one sentence.
+3. **Send it to Grafana.** `tp.ato({table: tp.sinks.otlp(...)})` runs every output in one pass
+   (the judge's calls are made once, though several outputs use them) and sends each as
+   OpenTelemetry. Grafana stores them in Loki; the dashboard is queries over those records.
 
-- `tp.replay(..., start=t0)` puts the steps and trials tables on one clock, so a trial's
-  result lands right after its last step.
-- `LaunchedTogether` moves every trial to start at once (the five models ran on different
-  days), keeping each trial's own timing.
-- `tp.to({...})` runs every output in one pass: the judge's LM calls are made once, though
-  four outputs build on them.
-- `tp.sinks.otlp(..., updates=True)` sends the judge's running verdict after every step, as Loki
-  log records; spans wait for the final version.
+## Make it yours
 
-`make_dashboard.py [models.json]` writes `provisioning/dashboards/live-eval.json`; Grafana reloads it within
-seconds of a change.
+**Watch live agents instead of a replay.** Have your agents send OpenTelemetry traces and receive
+them in `source()`:
 
-## Share it
+```python
+def source(args):
+    return tp.watch.otlp(port=4319)  # 4318 is Grafana's
+```
 
-To let people watch without installing anything, record a race once with
-`live.py <trials> --record race.pkl.gz` and play it on a loop on a small server: `play.py` sends
-the recording to Grafana at the pace it was recorded, with no LM calls and almost no CPU.
-`deploy/` has the setup: anonymous read-only Grafana behind HTTPS, a cache that lets viewers
-share queries, and the loop. A copy runs at https://dashboard-demo.tracepress.ai.
+Their steps have the same columns as Harbor's (`source`, `message`, `tool_calls`, `observation`),
+so the judge reads them unchanged. Three things differ: runs are keyed by trace, so set
+`RUN = "trace"`; steps name the model `model_name`, so map it to `model`; and traces carry no
+reward, so in `results()` count `status == "ok"` as a pass, or join your own scores.
+
+**Watch your own Harbor eval.** Point the replay at your job's `trials/` directory once it has run:
+`monitor.py path/to/job/trials --speed 60`. Without a `models.json`, models are named by the
+model id Harbor recorded.
+
+**Change what the judge looks for.** `JUDGE` is a plain prompt and `FAILURE_MODES` a plain list:
+edit them. Any `lm_fold`, `lm_map` or `lm_reduce` you add becomes another output; give it a name in
+`build()` and it streams to Grafana with the rest.
+
+## The dashboard
+
+- **Leaderboard.** Runs launched, running and finished; pass rate and spend so far. Donuts of
+  passed, failed and running, overall and per model. *Can you call it yet?* shows each model's pass
+  rate between its worst and best case, since fast runs finish first and the early order misleads.
+  Pass rate over time, and Pareto frontiers of pass rate against time and cost per run.
+- **Running now.** Every running trial, how long it's been going, and the judge's latest note.
+- **Tasks.** Each model's pass rate on each task, what each task asks, and how runs fail on it.
+- **Failure modes.** Failures by mode and model, and a feed of one-line diagnoses.
+- **Early warning.** Alerts as they fire; then, as runs finish, how often warnings came true
+  (precision) and how many failures were flagged (recall).
+
+The frontiers, task summaries, failure stories and warning scores come from
+[`extras.py`](extras.py); `--no-extras` leaves them out. The dashboard is generated by
+[`dashboard/make_dashboard.py`](dashboard/make_dashboard.py), needed only to change it.
+
+## The full replay
+
+The judge makes one call per step: about 22,000 for all 250 trials. Cold, those can't keep up with
+the replay, so fill the cache once (about 15 minutes), and every replay after is free and identical:
+
+```bash
+uv run python demo/record.py ../../example_harbor_jobs/tb41_models/trials --warm
+uv run python monitor.py ../../example_harbor_jobs/tb41_models/trials
+uv run python demo/stats.py ../../example_harbor_jobs/tb41_models/trials   # how good the warnings were
+```
+
+The default `--speed 12` plays five minutes of agent time per minute, so the race takes about 40
+minutes; `--speed 60` takes about 8. The dashboard shows the last hour: before replaying again, start
+Grafana fresh with `docker compose up -d --force-recreate`, so two replays don't add up.
+
+To host a copy anyone can watch, see [`demo/deploy`](demo/deploy/README.md): a race is recorded
+once (`demo/record.py`) and played on a loop on a small server (`demo/play.py`), behind read-only
+Grafana.
 
 ## Notes
 
 - Costs are the harness's own `cost_usd`; GPT-6.2 Astra's runs report none.
-- A trial stays flagged once flagged, even if the judge later thinks it recovered.
-- The judge watches for stuck and failing behavior. Runs that fail by confidently finishing
-  with a wrong answer look healthy step by step, and are most of what it misses.
+- A run stays flagged once flagged, even if the judge later thinks it recovered.
+- The judge watches for stuck and failing behavior. Runs that fail by confidently finishing with a
+  wrong answer look healthy step by step, and are most of what it misses (55% precision, 60%
+  recall over all 250, warning a median 21 minutes before a failure ends).

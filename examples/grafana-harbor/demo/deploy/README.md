@@ -1,21 +1,21 @@
 # A public, watch-only live eval
 
-The Terminal-Bench race from `../live.py`, played on a loop on one small server, for anyone with
+The Terminal-Bench race from `monitor.py`, played on a loop on one small server, for anyone with
 the link to watch. Visitors get Grafana as anonymous viewers: no login, nothing to edit, no
 Explore. Only Grafana is public, through Caddy (HTTPS from Let's Encrypt); Loki and the OTLP intake
 have no public port, so nobody can send results in.
 
-The race is computed once, where there's CPU to spare, and recorded: `live.py --record` saves every
-write to Grafana with its timing. The server only plays that back with `../play.py`, which takes
+The race is computed once, where there's CPU to spare, and recorded: `demo/record.py` saves every
+write to Grafana with its timing. The server only plays that back with `demo/play.py`, which takes
 almost no CPU, no trial data and no API key. Each loop recreates the backend (a clean Loki), plays
 the race (about 40 minutes) and holds the final results on screen (`HOLD`, 7 minutes by default).
 
 ## Record a race
 
 ```bash
-cd ..
-uv run python live.py <trials> --warm                              # once: fills the LM cache
-uv run python live.py <trials> --record race.pkl.gz                 # the race at 12x, about 40 minutes
+cd ../..                                                            # examples/grafana-harbor
+uv run python demo/record.py <trials> --warm                       # once: fills the LM cache
+uv run python demo/record.py <trials> race.pkl.gz                  # the race at 12x, about 40 minutes
 ```
 
 To save time, record at `--speed 60` (about 8 minutes) and set `SLOWER=5` in `.env`: the

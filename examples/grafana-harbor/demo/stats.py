@@ -1,10 +1,10 @@
 """How good were the early warnings? Precision, recall and lead time, from the same pipeline.
 
-    uv run python stats.py ../../example_harbor_jobs/tb41_models/trials
+    uv run python demo/stats.py ../../example_harbor_jobs/tb41_models/trials
 
-Runs `live.py`'s judge over the trials as a stream (as fast as it can, so the judge's running
+Runs monitor.py's judge over the trials as a stream (as fast as it can, so the judge's running
 verdicts are produced exactly as they would be live), then checks each trial's first flag
-against how the trial ended. With the LM cache warm from a live run, this costs nothing and
+against how the trial ended. With the LM cache warm from a replay, this costs nothing and
 gives the same verdicts the dashboard showed.
 
 - caught: flagged, then failed. false alarm: flagged, then passed. missed: failed unflagged.
@@ -15,32 +15,27 @@ gives the same verdicts the dashboard showed.
 from __future__ import annotations
 
 import argparse
-import json
 import statistics
-import time
+import sys
 from collections import defaultdict
+from datetime import datetime
 from pathlib import Path
 
-from live import LaunchedTogether, _ts, early_warning, trial_result, warning_outcome
+sys.path.insert(0, str(Path(__file__).parent.parent))  # monitor.py and replay.py
+
+from monitor import LM, build
+from replay import harbor_replay
 
 import tracepress as tp
 
 
+def _ts(value: str | None) -> float | None:
+    return datetime.fromisoformat(value.replace("Z", "+00:00")).timestamp() if value else None
+
+
 def main(args: argparse.Namespace) -> None:
-    trials_dir = Path(args.trials)
-    models_file = trials_dir.parent.parent / "models.json"
-    names = {}
-    if models_file.exists():
-        names = {t["name"]: n for n, m in json.loads(models_file.read_text()).items() for t in m["trials"]}
-    harbor = tp.read.harbor(trials_dir, tasks=args.tasks, limit=args.limit)
-    # The same inputs as live.py (so its cached verdicts are reused), streamed as fast as possible
-    # so the judge emits its running verdicts.
-    launched = LaunchedTogether(harbor, time.time(), names=names)
-    src = tp.replay(launched)
-    outcomes, step_rows = tp.collect(
-        warning_outcome(early_warning(src.steps, lm=args.lm), trial_result(src.trials)),
-        launched.steps.select("timestamp"),
-    )
+    src = harbor_replay(args.trials, speed=None, sample=args.sample)  # as fast as possible
+    outcomes, step_rows = tp.collect(build(src, args.lm)["warning_outcome"], src.steps.select("timestamp"))
     times: dict = defaultdict(list)
     for row in step_rows:  # in key order: a trial's steps in order
         times[row.key[:3]].append(_ts(row.timestamp))
@@ -78,7 +73,6 @@ def main(args: argparse.Namespace) -> None:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("trials", help="a Harbor trials directory")
-    parser.add_argument("--tasks", nargs="*", help="only these tasks")
-    parser.add_argument("--limit", type=int, help="only the first N trials")
-    parser.add_argument("--lm", default="openrouter:openai/gpt-6-luna", help="the judge's model (as in live.py)")
+    parser.add_argument("--sample", type=int, help="only the first N trials of each task for each model")
+    parser.add_argument("--lm", default=LM, help="the judge's model")
     main(parser.parse_args())

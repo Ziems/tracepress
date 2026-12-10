@@ -5,7 +5,7 @@ set -uo pipefail
 cd "$(dirname "$0")"
 HOLD=${HOLD:-420}   # seconds the final results stay up before the next race
 
-docker compose up -d grafana caddy
+docker compose up -d grafana loki-cache caddy
 while true; do
   docker compose up -d --force-recreate backend
   until docker compose exec -T backend curl -sf -o /dev/null -X POST -H 'content-type: application/json' -d '{}' http://localhost:4318/v1/logs; do

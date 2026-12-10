@@ -6,8 +6,8 @@ After=docker.service
 Requires=docker.service
 
 [Service]
-WorkingDirectory=/srv/tracepress/repo/examples/grafana-harbor/deploy
-ExecStart=/srv/tracepress/repo/examples/grafana-harbor/deploy/loop.sh
+WorkingDirectory=/srv/tracepress/repo/examples/grafana-harbor/demo/deploy
+ExecStart=/srv/tracepress/repo/examples/grafana-harbor/demo/deploy/loop.sh
 Restart=always
 RestartSec=30
 

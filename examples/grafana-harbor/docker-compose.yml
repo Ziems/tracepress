@@ -1,5 +1,5 @@
 # Grafana with Loki, Tempo and Prometheus, and an OpenTelemetry collector, in one container.
-#   docker compose up -d     then: uv run python live.py <trials dir>     and open localhost:3000
+#   docker compose up -d     then: uv run python monitor.py <trials dir>     and open localhost:3000
 services:
   lgtm:
     image: grafana/otel-lgtm:latest

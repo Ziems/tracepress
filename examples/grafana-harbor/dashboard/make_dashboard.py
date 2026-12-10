@@ -1,8 +1,8 @@
 """Writes provisioning/dashboards/live-eval.json, the "TracePress: live eval" Grafana dashboard.
 
-    uv run python make_dashboard.py [models.json]   # default: ../../example_harbor_jobs/models.json
+    uv run python make_dashboard.py [models.json]   # default: ../../../example_harbor_jobs/models.json
 
-Every panel reads Loki: each TracePress output in live.py arrives as log records named by
+Every panel reads Loki: each TracePress output in monitor.py (and extras.py) arrives as log records named by
 `gen_ai.evaluation.name` (trial_started, trial_result, early_warning, ...), with the row's
 columns as structured metadata (`tracepress.model` becomes `tracepress_model`).
 Counts run over a window longer than a replay, so "so far" means since the replay began.
@@ -45,7 +45,7 @@ models: list[str] = []
 # The model picker (and the per-model pies) list the models in models.json; without one, whatever
 # models Tempo has seen (Loki's structured metadata can't list its values).
 MODELS_FILE = (
-    Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).parents[2] / "example_harbor_jobs" / "models.json"
+    Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).parents[3] / "example_harbor_jobs" / "models.json"
 )
 if MODELS_FILE.exists():
     models = sorted(json.loads(MODELS_FILE.read_text()))
@@ -429,7 +429,7 @@ def only(refid: str, transformation: dict) -> dict:
 
 
 def frontier(title, grid, field, axis, flag, unit, desc, drop_zero=False):
-    """Each model's latest point, and its Pareto frontier drawn as a line (both from live.py's frontier)."""
+    """Each model's latest point, and its Pareto frontier drawn as a line (both from extras.py's frontier)."""
     x, rate = latest(field), latest("tracepress_pass_rate")
     on = latest(flag)
     newest = latest_by("tracepress_model", [field, "tracepress_pass_rate", flag])
@@ -808,7 +808,7 @@ dashboard = {
     "templating": {"list": [MODEL_VARIABLE]},
     "panels": panels,
 }
-(Path(__file__).parent / "provisioning" / "dashboards" / "live-eval.json").write_text(
+(Path(__file__).parent.parent / "provisioning" / "dashboards" / "live-eval.json").write_text(
     json.dumps(dashboard, indent=2) + "\n"
 )
 print(f"wrote {len(panels)} panels")

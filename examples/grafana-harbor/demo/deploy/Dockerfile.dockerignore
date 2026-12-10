@@ -3,5 +3,5 @@
 !uv.lock
 !README.md
 !src
-!examples/grafana-harbor/play.py
+!examples/grafana-harbor/demo/play.py
 !LICENSE

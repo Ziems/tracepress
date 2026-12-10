@@ -1,9 +1,9 @@
-"""Send a race recorded with `live.py --record` to Grafana again, at the pace it was recorded.
+"""Send a race recorded with `demo/record.py` to Grafana again, at the pace it was recorded.
 
 The race is computed once; playing it back takes almost no CPU, so a small server can loop it
 for a public demo (see deploy/). Each record is stamped with the moment it's sent, as in a live run.
 
-    uv run python play.py race.pkl.gz [--otlp http://localhost:4318]
+    uv run python demo/play.py race.pkl.gz [--otlp http://localhost:4318]
 """
 
 from __future__ import annotations
@@ -45,7 +45,7 @@ async def main(args: argparse.Namespace) -> None:
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("recording", help="a file written by live.py --record")
+    parser.add_argument("recording", help="a file written by demo/record.py")
     parser.add_argument("--otlp", default=OTLP, help="OTLP/HTTP endpoint")
     parser.add_argument(
         "--slower", type=float, default=1.0, help="stretch the recording's timing: 5 plays a 60x race at 12x"
