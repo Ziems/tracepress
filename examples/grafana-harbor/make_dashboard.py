@@ -774,6 +774,28 @@ stat("Caught", (19, 79, 5, 4), count(CAUGHT), "Flagged, and it failed.", color="
 stat("False alarms", (14, 83, 5, 4), count(FALSE_ALARM), "Flagged, but it passed.", color="orange")
 stat("Failures missed", (19, 83, 5, 4), count(MISSED), "Failed without ever being flagged.", color="red")
 
+# --- What this is, above everything else --------------------------------------------------------
+INTRO = """\
+**Five coding agents on Terminal-Bench 4.1, monitored live.** Each model made 50 runs across 10 tasks in Harbor.
+Their runs are replayed here as if launched together, an hour of agent time per minute. As each
+run unfolds, [TracePress](https://github.com/Ziems/tracepress) reads its trace step by step: an LM
+judge watches for runs that look stuck or headed for failure, finished runs are scored and their
+failures diagnosed, and every result streams into Grafana over OpenTelemetry as it happens."""
+INTRO_HEIGHT = 3
+for p in panels:
+    p["gridPos"]["y"] += INTRO_HEIGHT
+panels.insert(
+    0,
+    {
+        "id": len(panels) + 1,
+        "type": "text",
+        "title": "",
+        "transparent": True,
+        "gridPos": {"x": 0, "y": 0, "w": 24, "h": INTRO_HEIGHT},
+        "options": {"mode": "markdown", "content": INTRO},
+    },
+)
+
 dashboard = {
     "uid": "tracepress-live-eval",
     "title": "TracePress: live eval",

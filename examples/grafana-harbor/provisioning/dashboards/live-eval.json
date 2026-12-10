@@ -58,13 +58,29 @@
   },
   "panels": [
     {
+      "id": 31,
+      "type": "text",
+      "title": "",
+      "transparent": true,
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 3
+      },
+      "options": {
+        "mode": "markdown",
+        "content": "**Five coding agents on Terminal-Bench 4.1, monitored live.** Each model made 50 runs across 10 tasks in Harbor.\nTheir runs are replayed here as if launched together, an hour of agent time per minute. As each\nrun unfolds, [TracePress](https://github.com/Ziems/tracepress) reads its trace step by step: an LM\njudge watches for runs that look stuck or headed for failure, finished runs are scored and their\nfailures diagnosed, and every result streams into Grafana over OpenTelemetry as it happens."
+      }
+    },
+    {
       "id": 1,
       "type": "row",
       "title": "Leaderboard",
       "collapsed": false,
       "gridPos": {
         "x": 0,
-        "y": 0,
+        "y": 3,
         "w": 24,
         "h": 1
       }
@@ -75,7 +91,7 @@
       "title": "Trials launched",
       "gridPos": {
         "x": 0,
-        "y": 1,
+        "y": 4,
         "w": 4,
         "h": 4
       },
@@ -125,7 +141,7 @@
       "title": "Running now",
       "gridPos": {
         "x": 4,
-        "y": 1,
+        "y": 4,
         "w": 4,
         "h": 4
       },
@@ -175,7 +191,7 @@
       "title": "Finished",
       "gridPos": {
         "x": 8,
-        "y": 1,
+        "y": 4,
         "w": 4,
         "h": 4
       },
@@ -225,7 +241,7 @@
       "title": "Pass rate so far",
       "gridPos": {
         "x": 12,
-        "y": 1,
+        "y": 4,
         "w": 4,
         "h": 4
       },
@@ -294,7 +310,7 @@
       "title": "Spent so far",
       "gridPos": {
         "x": 16,
-        "y": 1,
+        "y": 4,
         "w": 4,
         "h": 4
       },
@@ -346,7 +362,7 @@
       "title": "Spent on failed runs",
       "gridPos": {
         "x": 20,
-        "y": 1,
+        "y": 4,
         "w": 4,
         "h": 4
       },
@@ -398,7 +414,7 @@
       "title": "Can you call it yet?",
       "gridPos": {
         "x": 8,
-        "y": 5,
+        "y": 8,
         "w": 16,
         "h": 8
       },
@@ -772,7 +788,7 @@
       "title": "Pass rate so far, by model",
       "gridPos": {
         "x": 0,
-        "y": 21,
+        "y": 24,
         "w": 8,
         "h": 9
       },
@@ -902,7 +918,7 @@
       "title": "All trials",
       "gridPos": {
         "x": 0,
-        "y": 5,
+        "y": 8,
         "w": 8,
         "h": 8
       },
@@ -1038,7 +1054,7 @@
       "title": "$model",
       "gridPos": {
         "x": 0,
-        "y": 13,
+        "y": 16,
         "w": 4,
         "h": 8
       },
@@ -1177,7 +1193,7 @@
       "title": "Pareto frontier: pass rate vs time per trial",
       "gridPos": {
         "x": 8,
-        "y": 21,
+        "y": 24,
         "w": 8,
         "h": 9
       },
@@ -1570,7 +1586,7 @@
       "title": "Pareto frontier: pass rate vs cost per trial",
       "gridPos": {
         "x": 16,
-        "y": 21,
+        "y": 24,
         "w": 8,
         "h": 9
       },
@@ -1982,7 +1998,7 @@
       "collapsed": false,
       "gridPos": {
         "x": 0,
-        "y": 30,
+        "y": 33,
         "w": 24,
         "h": 1
       }
@@ -1993,7 +2009,7 @@
       "title": "Running trials",
       "gridPos": {
         "x": 0,
-        "y": 31,
+        "y": 34,
         "w": 24,
         "h": 10
       },
@@ -2302,7 +2318,7 @@
       "collapsed": false,
       "gridPos": {
         "x": 0,
-        "y": 41,
+        "y": 44,
         "w": 24,
         "h": 1
       }
@@ -2313,7 +2329,7 @@
       "title": "Task board: pass rate by model",
       "gridPos": {
         "x": 0,
-        "y": 42,
+        "y": 45,
         "w": 13,
         "h": 12
       },
@@ -2439,7 +2455,7 @@
       "title": "What each task asks",
       "gridPos": {
         "x": 13,
-        "y": 42,
+        "y": 45,
         "w": 11,
         "h": 12
       },
@@ -2564,7 +2580,7 @@
       "title": "How runs fail on each task (rewritten as failures land)",
       "gridPos": {
         "x": 0,
-        "y": 53,
+        "y": 56,
         "w": 24,
         "h": 9
       },
@@ -2707,7 +2723,7 @@
       "collapsed": false,
       "gridPos": {
         "x": 0,
-        "y": 62,
+        "y": 65,
         "w": 24,
         "h": 1
       }
@@ -2718,7 +2734,7 @@
       "title": "Failures by mode and model",
       "gridPos": {
         "x": 0,
-        "y": 63,
+        "y": 66,
         "w": 10,
         "h": 11
       },
@@ -2877,7 +2893,7 @@
       "title": "Diagnoses, as failures land",
       "gridPos": {
         "x": 10,
-        "y": 63,
+        "y": 66,
         "w": 14,
         "h": 11
       },
@@ -3048,7 +3064,7 @@
       "collapsed": false,
       "gridPos": {
         "x": 0,
-        "y": 74,
+        "y": 77,
         "w": 24,
         "h": 1
       }
@@ -3059,7 +3075,7 @@
       "title": "Alerts, as they fire",
       "gridPos": {
         "x": 0,
-        "y": 75,
+        "y": 78,
         "w": 14,
         "h": 12
       },
@@ -3234,7 +3250,7 @@
       "title": "Warnings that came true",
       "gridPos": {
         "x": 14,
-        "y": 75,
+        "y": 78,
         "w": 5,
         "h": 4
       },
@@ -3303,7 +3319,7 @@
       "title": "Failures flagged",
       "gridPos": {
         "x": 19,
-        "y": 75,
+        "y": 78,
         "w": 5,
         "h": 4
       },
@@ -3372,7 +3388,7 @@
       "title": "Trials flagged",
       "gridPos": {
         "x": 14,
-        "y": 79,
+        "y": 82,
         "w": 5,
         "h": 4
       },
@@ -3422,7 +3438,7 @@
       "title": "Caught",
       "gridPos": {
         "x": 19,
-        "y": 79,
+        "y": 82,
         "w": 5,
         "h": 4
       },
@@ -3472,7 +3488,7 @@
       "title": "False alarms",
       "gridPos": {
         "x": 14,
-        "y": 83,
+        "y": 86,
         "w": 5,
         "h": 4
       },
@@ -3522,7 +3538,7 @@
       "title": "Failures missed",
       "gridPos": {
         "x": 19,
-        "y": 83,
+        "y": 86,
         "w": 5,
         "h": 4
       },
