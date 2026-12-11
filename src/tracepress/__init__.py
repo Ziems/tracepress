@@ -4,6 +4,7 @@ from . import pipelines, read, sinks, watch
 from .adapters import Adapter, from_pandas, from_rows, replay
 from .lm import LM, configure
 from .plan import GroupedTable, Table, acollect, ato, collect, every, rows_to_pandas, to
+from .prompts import Prompt, prompt
 from .rows import Closed, Row, RowAdded, RowUpdated
 from .schema import Schema
 from .server import connect
@@ -25,6 +26,7 @@ __all__ = [
     "Adapter",
     "Closed",
     "GroupedTable",
+    "Prompt",
     "Row",
     "RowAdded",
     "RowUpdated",
@@ -41,6 +43,7 @@ __all__ = [
     "from_rows",
     "last_run",
     "pipelines",
+    "prompt",
     "read",
     "replay",
     "rows_to_pandas",

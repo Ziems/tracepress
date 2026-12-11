@@ -60,8 +60,8 @@ See [Load traces](/cookbooks/sources).
 
 ## Table
 
-Every method returns a new table. LM methods take `instructions=`, `lm=` (overrides the
-configured model), `module=` (default `dspy.Predict`) and
+Every method returns a new table. LM methods take `instructions=` (text, or a
+[`tp.prompt`](#prompts) to change while it runs), `lm=` (overrides the configured model), `module=` (default `dspy.Predict`) and
 `on_error="skip"` (or `"raise"`).
 
 ### Row operators
@@ -123,6 +123,22 @@ how reduce inputs bind.
 
 `tp.rows_to_pandas(rows)` turns a list of rows into a DataFrame.
 
+## Prompts
+
+### `tp.prompt(name, text)`
+
+A named prompt to pass as an LM step's `instructions=`. The step reads its current text before
+each LM call, so a change applies from the next call on: what the step has built up so far (a
+fold's state) is kept, and nothing reruns. The same name anywhere in a process is the same prompt.
+
+| | |
+|---|---|
+| `prompt.update(text)` | Uses `text` from the next call on, in every step that uses this prompt. |
+| `prompt.text`, `prompt.version` | The current text, and 1 plus the number of changes. |
+
+A pipeline registered on a server follows the server's copy: change it with
+`client.update_prompt(name, text)`.
+
 ## Server
 
 ### `tp.connect(address="localhost:7700", token=None)`
@@ -137,6 +153,8 @@ A client for a server started with [`tracepress serve`](/reference/cli). `token`
 | `source` | The server's stream, to build pipelines on. |
 | `register(name, pipeline, sinks=())` | Runs a pipeline on the server continuously, writing to `sinks` if given. Registering a name again replaces it. |
 | `unregister(name)` | Stops and removes a pipeline. |
+| `update_prompt(name, text)` | Changes a [prompt](#prompts) on the server; its pipelines switch at their next LM call. |
+| `prompts()` | The server's prompts: name, version and text. |
 | `pipelines()` | Registered pipelines with their status, rows so far and, per sink, rows written and errors. |
 | `listen(name, from_start=False)` | Async iterator over a pipeline's events, each with `kind` (`"added"`, `"updated"` or `"closed"`) and `row`. |
 
