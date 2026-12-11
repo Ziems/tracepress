@@ -71,9 +71,12 @@ class RowsAdapter(Adapter):
             yield Closed(prefix)
 
 
-def from_rows(rows: list[Row]) -> Table:
-    """Turn collected rows back into a static source."""
+def from_rows(rows: list[Row], schema: Schema | None = None) -> Table:
+    """Turn collected rows back into a static source. `schema` keeps their column types (e.g. the
+    schema a sink was opened with); without it, columns are untyped."""
     rows = list(rows)
+    if schema is not None:
+        return RowsAdapter(rows, schema).table("rows")
     levels = tuple(level for level, _ in rows[0].key) if rows else ()
     columns: dict = {}
     for row in rows:

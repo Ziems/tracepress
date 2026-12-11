@@ -365,3 +365,10 @@ def test_usage_counts_every_request_a_call_makes():
             assert stats.prompt_tokens == lm.calls and stats.cached_prompt_tokens == 0
     finally:
         tp.configure(adapter=dspy.ChatAdapter(), fallback_adapters=[dspy.XMLAdapter()])
+
+
+def test_from_rows_keeps_a_schema_it_is_given():
+    rows = [Row((("trial", "t"), ("step", 1)), {"reward": 1.0})]
+    schema = tp.Schema(("trial", "step"), {"reward": float})
+    assert tp.from_rows(rows, schema).schema.columns == {"reward": float}
+    assert tp.from_rows(rows).schema.columns == {"reward": object}
