@@ -54,7 +54,7 @@ See [Load traces](/cookbooks/sources).
 | `tp.watch.otlp(port=4318, host="127.0.0.1", settle=2.0, idle_timeout=300.0)` | Live traces over OTLP/HTTP at `/v1/traces`. | same as `read.otel` |
 | `tp.replay(source, speed=None, seed=0, drop_closes=0.0, shuffle_within=0, duplicates=0.0, start=None)` | A stored source played back as a stream, in timestamp order. `speed=30` is 30x real time. `start` (a time) puts every table on one clock; by default each starts from its own first row. The other arguments inject faults for testing. | same as `source` |
 | `tp.from_pandas(df, levels)` | A DataFrame; `levels` are the key columns, outermost first. | a single table |
-| `tp.from_rows(rows, schema=None)` | Rows you collected earlier; `schema` keeps their column types. | a single table |
+| `tp.from_rows(rows)` | Rows you collected earlier. | a single table |
 
 `tp.read.dspy` and `tp.read.chatgpt` are planned and raise `NotImplementedError` for now.
 
