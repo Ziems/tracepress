@@ -12,7 +12,7 @@ import bisect
 import json
 import logging
 from collections.abc import Callable
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from typing import Any
 
 import dspy
@@ -235,27 +235,7 @@ class ExplodeOp(Operator):
 # --- LM operators -----------------------------------------------------------------------
 
 
-class Prompted:
-    """An LM operator whose instructions can follow a live `tp.prompt`: before each call it checks
-    the prompt's version and, if it changed, rebuilds its DSPy module(s) with the new text."""
-
-    _prompt = None  # a prompts.Prompt, or None for fixed instructions
-    _prompt_version: int | None = None
-
-    def follow(self, prompt) -> None:
-        self._prompt, self._prompt_version = prompt, None  # None: rebuild before the first call
-
-    def refresh_prompt(self) -> None:
-        prompt = self._prompt
-        if prompt is not None and prompt.version != self._prompt_version:
-            self._prompt_version = prompt.version
-            self.rebuild(prompt.text)
-
-    def rebuild(self, instructions: str) -> None:
-        raise NotImplementedError
-
-
-class LMRowOp(AsyncOperator, Prompted):
+class LMRowOp(AsyncOperator):
     """Shared plumbing for lm_map / lm_filter / lm_extract: one LM call per row.
 
     A row whose key was already seen with the same version and values (a duplicate
@@ -269,21 +249,14 @@ class LMRowOp(AsyncOperator, Prompted):
         module: type[dspy.Module] = dspy.Predict,
         on_error: str = "skip",
         records: dict[str, tuple[str, ...] | None] | None = None,
-        prompt=None,
     ):
         super().__init__(on_error)
         self.sig = sig
         self.inputs = sigs.inputs(sig)
         self.records = records or {}  # inputs that receive the whole row -> its columns
         self.lm = resolve_lm(lm)
-        self.module_type = module
         self.module = module(sig)
         self.seen: dict[Key, Row] = {}
-        self.follow(prompt)
-
-    def rebuild(self, instructions: str) -> None:
-        self.sig = self.sig.with_instructions(instructions)
-        self.module = self.module_type(self.sig)
 
     async def on_row(self, row: Row, updated: bool) -> None:
         if not supersedes(row, self.seen.get(row.key)):
@@ -303,7 +276,6 @@ class LMRowOp(AsyncOperator, Prompted):
             for name in self.inputs
         }
         assert self.executor is not None
-        self.refresh_prompt()
         pred = await self.guarded(f"row {row.key}", self.executor.call(self.module, self.lm, inputs, op=self.label))
         if pred is not None:
             self.handle(row, pred, updated)
@@ -478,7 +450,7 @@ class PyReduceOp(GroupOp):
         return self.fn(rows)
 
 
-class LMReduceOp(GroupOp, Prompted):
+class LMReduceOp(GroupOp):
     """One reduce per group at close (a tree of calls for large groups).
 
     With `emit_every`, a live stream also keeps a provisional result, updated with each
@@ -501,7 +473,6 @@ class LMReduceOp(GroupOp, Prompted):
         emit_every: int | None = None,
         constants: tuple[str, ...] = (),  # key_inputs read from the children (one value per group)
         record: tuple[str, tuple[str, ...] | None] | None = None,  # (child level name, its columns)
-        prompt=None,
     ):
         super().__init__(hier_levels, extra, on_error, emit_every)
         self.batch = emit_every or 1
@@ -515,23 +486,11 @@ class LMReduceOp(GroupOp, Prompted):
         described = child_columns or [sigs.ROWS]
         if record is not None and record[1] is not None:
             described = [c for name in described for c in (record[1] if name == record[0] else (name,))]
-        self.described = described
-        self.module_type = module
-        self.sig = sig
+        reduce_sig = sigs.reduce_signature(sig, key_inputs, described, children_name)
         self.outputs_names = list(sig.output_fields)
-        self._build(sig)
-        self.follow(prompt)
-
-    def _build(self, sig) -> None:
-        reduce_sig = sigs.reduce_signature(sig, self.key_inputs, self.described, self.children_name)
-        module, key_inputs, children_name = self.module_type, self.key_inputs, self.children_name
         self.reducer = module(reduce_sig)
         self.merger = module(sigs.merge_signature(reduce_sig, key_inputs, children_name))
         self.runner = module(sigs.running_reduce_signature(reduce_sig, key_inputs, children_name))
-
-    def rebuild(self, instructions: str) -> None:
-        self.sig = self.sig.with_instructions(instructions)
-        self._build(self.sig)
 
     @property
     def incremental(self) -> bool:
@@ -554,13 +513,11 @@ class LMReduceOp(GroupOp, Prompted):
         return {name: row.get(name, None) if name in self.constants else key[name] for name in self.key_inputs}
 
     async def step(self, gkey, prev, batch):
-        self.refresh_prompt()
         new = {f"new_{self.children_name}": [self.child_record(r) for r in batch]}
         keys = self.keys(gkey, batch[0])
         return await self._call(self.runner, keys, {"current": _plain(prev) if prev else None, **new})
 
     async def finalize(self, gkey, rows, states):
-        self.refresh_prompt()
         keys = self.keys(gkey, rows[0]) if rows else {name: None for name in self.key_inputs}
         children = [self.child_record(r) for r in rows]
         chunks = _chunk(children, self.chunk_chars)
@@ -581,7 +538,7 @@ class LMReduceOp(GroupOp, Prompted):
         return {name: pred[name] for name in self.outputs_names}
 
 
-class FoldOp(GroupOp, Prompted):
+class FoldOp(GroupOp):
     """Carries state through a group's children one at a time, in key order.
 
     The final row is the state after the last child. Provisional rows (live streams
@@ -603,7 +560,6 @@ class FoldOp(GroupOp, Prompted):
         emit_every: int | None = None,
         constants: tuple[str, ...] = (),
         record: tuple[str, tuple[str, ...] | None] | None = None,
-        prompt=None,
     ):
         super().__init__(hier_levels, extra, on_error, emit_every)
         self.spec = spec
@@ -612,14 +568,7 @@ class FoldOp(GroupOp, Prompted):
         self.constants = constants
         self.record = record
         self.lm = resolve_lm(lm)
-        self.module_type = module
-        self.signature_args = (key_inputs, child_inputs, child_name)
-        self.module = module(sigs.fold_signature(spec, *self.signature_args))
-        self.follow(prompt)
-
-    def rebuild(self, instructions: str) -> None:
-        self.spec = replace(self.spec, instructions=instructions)
-        self.module = self.module_type(sigs.fold_signature(self.spec, *self.signature_args))
+        self.module = module(sigs.fold_signature(spec, key_inputs, child_inputs, child_name))
 
     @property
     def incremental(self) -> bool:
@@ -644,7 +593,6 @@ class FoldOp(GroupOp, Prompted):
             else:
                 inputs[name] = row.get(name)
         assert self.executor is not None
-        self.refresh_prompt()
         pred = await self.executor.call(self.module, self.lm, inputs, op=self.label)
         return {name: pred[name] for name in self.spec.outputs}
 

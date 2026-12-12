@@ -208,15 +208,6 @@ class Client:
     def unregister(self, name: str) -> None:
         self._request("DELETE", f"/pipelines/{_quote(name)}")
 
-    def update_prompt(self, name: str, text: str) -> dict[str, Any]:
-        """Change the server's prompt `name` (made with `tp.prompt`): pipelines using it switch at their
-        next LM call, keeping what they've built up. Returns its name, new version and text."""
-        return json.loads(self._request("POST", f"/prompts/{_quote(name)}", text.encode(), "text/plain"))
-
-    def prompts(self) -> list[dict[str, Any]]:
-        """The server's prompts: name, version and text."""
-        return json.loads(self._request("GET", "/prompts"))
-
     def pipelines(self) -> list[dict[str, Any]]:
         """Registered pipelines: name, status (running, finished, failed or stopped), rows so far and sink stats."""
         return json.loads(self._request("GET", "/pipelines"))

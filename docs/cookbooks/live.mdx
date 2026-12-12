@@ -95,25 +95,6 @@ Registering ships the pipeline's code (pickled), so the server runs what clients
 listens on localhost by default; any other `--host` needs `--token`.
 </Warning>
 
-## Change a prompt while it runs
-
-Make the instructions a `tp.prompt` and change it whenever you like. Each LM step reads the
-prompt's current text before every call, so the new text applies from the next call on: a
-fold keeps the state it has built up for each run, rows already sent stand, and nothing reruns.
-
-```python
-judge = tp.prompt("judge", "Set `stuck` when the agent is looping or flailing.")
-watch = steps.group_by("trial").lm_fold(
-    "notes, step -> notes, stuck: bool", instructions=judge, emit="update")
-
-# later, from anywhere in the process, e.g. after tuning it on runs that have finished:
-judge.update(tuned.instructions)
-```
-
-On a server, change it with `client.update_prompt("judge", text)`. Re-registering a pipeline
-instead starts it over from the beginning of the stream, so use that to change what a pipeline
-does, and a prompt to change how it asks.
-
 ## Next steps
 
 <CardGroup cols={2}>

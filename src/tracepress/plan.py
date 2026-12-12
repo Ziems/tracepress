@@ -14,7 +14,7 @@ import dspy
 
 from . import lm as lm_config
 from . import operators as ops
-from . import prompts, runtime, telemetry
+from . import runtime, telemetry
 from . import signatures as sigs
 from .rows import Key, Row
 from .schema import Schema
@@ -40,15 +40,9 @@ class LMSpec:
     """How an LM node was made, so it can be rebuilt with different instructions."""
 
     op: str  # "lm_map", "lm_filter", "lm_extract", "lm_reduce" or "lm_fold"
-    text: str  # the instructions it was built with
+    instructions: str  # what the node runs with now
     outputs: tuple[str, ...]
     remake: Callable[[Table, str], Table]  # (input table, instructions) -> the same node, rebuilt
-    prompt: prompts.Prompt | None = None  # a live prompt it follows instead, if any
-
-    @property
-    def instructions(self) -> str:
-        """What the node runs with now: a live prompt's current text, else the text it was built with."""
-        return self.prompt.text if self.prompt is not None else self.text
 
 
 class Table:
@@ -216,44 +210,42 @@ class Table:
         self,
         sig: SigLike,
         *,
-        instructions: str | prompts.Prompt | None = None,
+        instructions: str | None = None,
         lm=None,
         module: type[dspy.Module] = dspy.Predict,
         on_error: str = "skip",
     ) -> Table:
         """One LM call per row; the signature's outputs become new columns."""
-        parsed, records = self._row_inputs(sig, sigs.parse(sig, prompts.text_of(instructions)))
-        live = prompts.live(instructions)
+        parsed, records = self._row_inputs(sig, sigs.parse(sig, instructions))
         self.schema.require(sigs.inputs(parsed), "lm_map")
         schema = self.schema.with_columns(sigs.outputs(parsed))
         remake = lambda t, ins: t.lm_map(sig, instructions=ins, lm=lm, module=module, on_error=on_error)
         return self._then(
-            lambda: ops.LMMapOp(parsed, lm=lm, module=module, on_error=on_error, records=records, prompt=live),
+            lambda: ops.LMMapOp(parsed, lm=lm, module=module, on_error=on_error, records=records),
             schema,
             "lm_map",
-            _spec("lm_map", parsed, remake, live),
+            _spec("lm_map", parsed, remake),
         )
 
     def lm_filter(
         self,
         sig: SigLike,
         *,
-        instructions: str | prompts.Prompt | None = None,
+        instructions: str | None = None,
         lm=None,
         module: type[dspy.Module] = dspy.Predict,
         on_error: str = "skip",
     ) -> Table:
         """Keep rows where the signature's single bool output is true."""
-        parsed, records = self._row_inputs(sig, sigs.parse(sig, prompts.text_of(instructions)))
-        live = prompts.live(instructions)
+        parsed, records = self._row_inputs(sig, sigs.parse(sig, instructions))
         sigs.bool_output(parsed)
         self.schema.require(sigs.inputs(parsed), "lm_filter")
         remake = lambda t, ins: t.lm_filter(sig, instructions=ins, lm=lm, module=module, on_error=on_error)
         return self._then(
-            lambda: ops.LMFilterOp(parsed, lm=lm, module=module, on_error=on_error, records=records, prompt=live),
+            lambda: ops.LMFilterOp(parsed, lm=lm, module=module, on_error=on_error, records=records),
             self.schema,
             "lm_filter",
-            _spec("lm_filter", parsed, remake, live),
+            _spec("lm_filter", parsed, remake),
         )
 
     def lm_extract(
@@ -262,7 +254,7 @@ class Table:
         *,
         level: str | None = None,
         keep: tuple[str, ...] = (),
-        instructions: str | prompts.Prompt | None = None,
+        instructions: str | None = None,
         lm=None,
         module: type[dspy.Module] = dspy.Predict,
         on_error: str = "skip",
@@ -272,8 +264,7 @@ class Table:
         `"trace -> failures: list[str]"` makes a `failure` level with a `failure` column.
         Elements that are objects become columns. `keep` carries parent columns along.
         """
-        parsed, records = self._row_inputs(sig, sigs.parse(sig, prompts.text_of(instructions)))
-        live = prompts.live(instructions)
+        parsed, records = self._row_inputs(sig, sigs.parse(sig, instructions))
         output = sigs.list_output(parsed)
         self.schema.require([*sigs.inputs(parsed), *keep], "lm_extract")
         level = level or output.rstrip("s")
@@ -283,7 +274,7 @@ class Table:
         )
         return self._then(
             lambda: ops.LMExtractOp(
-                parsed, level, list(keep), lm=lm, module=module, on_error=on_error, records=records, prompt=live
+                parsed, level, list(keep), lm=lm, module=module, on_error=on_error, records=records
             ),
             schema,
             "lm_extract",
@@ -293,7 +284,6 @@ class Table:
                 lambda t, ins: t.lm_extract(
                     sig, level=level, keep=keep, instructions=ins, lm=lm, module=module, on_error=on_error
                 ),
-                live,
             ),
         )
 
@@ -500,7 +490,7 @@ class GroupedTable:
         sig: SigLike,
         *,
         emit: str | every = "close",
-        instructions: str | prompts.Prompt | None = None,
+        instructions: str | None = None,
         lm=None,
         module: type[dspy.Module] = dspy.Predict,
         chunk_chars: int | None = None,
@@ -519,8 +509,7 @@ class GroupedTable:
         reduce either way. In batch mode `emit` changes nothing.
         """
         emit_every = _emit_every(emit)
-        parsed = sigs.parse(sig, prompts.text_of(instructions))
-        live = prompts.live(instructions)
+        parsed = sigs.parse(sig, instructions)
         child = self._table.schema
         key_inputs = self._key_inputs(sigs.inputs(parsed))
         constants = tuple(n for n in key_inputs if n in self._constants)
@@ -554,7 +543,6 @@ class GroupedTable:
                 emit_every=emit_every,
                 constants=constants,
                 record=record,
-                prompt=live,
             ),
             sigs.outputs(parsed),
             "lm_reduce",
@@ -564,7 +552,6 @@ class GroupedTable:
                 lambda t, ins: GroupedTable(t, self._names).lm_reduce(
                     sig, emit=emit, instructions=ins, lm=lm, module=module, chunk_chars=chunk_chars, on_error=on_error
                 ),
-                live,
             ),
         )
 
@@ -574,7 +561,7 @@ class GroupedTable:
         *,
         init: dict[str, Any] | None = None,
         emit: str | every = "close",
-        instructions: str | prompts.Prompt | None = None,
+        instructions: str | None = None,
         lm=None,
         module: type[dspy.Module] = dspy.Predict,
         on_error: str = "skip",
@@ -590,8 +577,7 @@ class GroupedTable:
         out of order are handled by recomputing from the earliest one affected.
         """
         emit_every = _emit_every(emit)
-        spec = sigs.parse_fold(sig, prompts.text_of(instructions))
-        live = prompts.live(instructions)
+        spec = sigs.parse_fold(sig, instructions)
         child = self._table.schema
         key_inputs = self._key_inputs(n for n in spec.inputs if n not in spec.state)
         constants = tuple(n for n in key_inputs if n in self._constants)
@@ -625,18 +611,16 @@ class GroupedTable:
                 emit_every=emit_every,
                 constants=constants,
                 record=record,
-                prompt=live,
             ),
             dict(spec.outputs),
             "lm_fold",
             LMSpec(
                 "lm_fold",
-                prompts.text_of(instructions) or "",
+                instructions or "",
                 tuple(spec.outputs),
                 lambda t, ins: GroupedTable(t, self._names).lm_fold(
                     sig, init=init, emit=emit, instructions=ins, lm=lm, module=module, on_error=on_error
                 ),
-                live,
             ),
         )
 
@@ -725,10 +709,8 @@ class _Writing:
         return None
 
 
-def _spec(
-    op: str, parsed: type[dspy.Signature], remake: Callable[[Table, str], Table], prompt: prompts.Prompt | None = None
-) -> LMSpec:
-    return LMSpec(op, parsed.instructions, tuple(sigs.outputs(parsed)), remake, prompt)
+def _spec(op: str, parsed: type[dspy.Signature], remake: Callable[[Table, str], Table]) -> LMSpec:
+    return LMSpec(op, parsed.instructions, tuple(sigs.outputs(parsed)), remake)
 
 
 def _as_key(key: Any, what: str) -> Key:

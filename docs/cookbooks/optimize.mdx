@@ -44,23 +44,6 @@ tuned = classify.optimize(labels, metric="kind", budget=400)
 GEPA learns the rule's edge cases from its misses, such as that writing a test file counts as
 an edit.
 
-## Tune a step while it runs
-
-On a live pipeline, give the step a [`tp.prompt`](/cookbooks/live#change-a-prompt-while-it-runs),
-tune it on runs that have finished, and update the prompt: the running step uses the tuned
-instructions from its next call, without restarting.
-
-```python
-judge = tp.prompt("judge", "Is this run stuck?")
-detector = steps.group_by("trial").lm_fold("notes, step -> notes, stuck: bool", instructions=judge)
-...
-tuned = detector.optimize(labels_so_far, metric="stuck")
-judge.update(tuned.instructions)
-```
-
-[tp-live-agent-monitoring](https://github.com/Ziems/tp-live-agent-monitoring) does this during
-an eval: as runs finish, it retunes its judge to flag failing runs earlier.
-
 ## Next steps
 
 <CardGroup cols={2}>

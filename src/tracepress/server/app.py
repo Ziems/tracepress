@@ -23,7 +23,7 @@ from typing import Any
 from aiohttp import web
 
 from .. import lm as lm_config
-from .. import prompts, runtime, telemetry
+from .. import runtime, telemetry
 from ..adapters.base import Adapter
 from ..rows import Event, RowAdded, RowUpdated, sort_key
 from ..schema import Schema
@@ -228,15 +228,6 @@ def make_app(token: str | None = None, retain: int | None = None) -> web.Applica
         await stop(name)
         return web.json_response({"stopped": name})
 
-    async def update_prompt(request):
-        name = request.match_info["name"]
-        text = await request.text()
-        prompts.prompt(name, text)  # pipelines using it switch at their next LM call
-        return web.json_response(next(p for p in prompts.prompts() if p["name"] == name))
-
-    async def list_prompts(request):
-        return web.json_response(prompts.prompts())
-
     async def list_pipelines(request):
         return web.json_response([p.info() for p in pipelines.values()])
 
@@ -287,8 +278,6 @@ def make_app(token: str | None = None, retain: int | None = None) -> web.Applica
             web.get("/pipelines", list_pipelines),
             web.delete("/pipelines/{name}", unregister),
             web.get("/listen/{name}", listen),
-            web.get("/prompts", list_prompts),
-            web.post("/prompts/{name}", update_prompt),
         ]
     )
     app.on_shutdown.append(shutdown)
