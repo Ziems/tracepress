@@ -615,7 +615,6 @@ class FoldOp(GroupOp, Prompted):
         self.module_type = module
         self.signature_args = (key_inputs, child_inputs, child_name)
         self.module = module(sigs.fold_signature(spec, *self.signature_args))
-        self.on_states: Callable[[Key, list[dict[str, Any]]], None] | None = None
         self.follow(prompt)
 
     def rebuild(self, instructions: str) -> None:
@@ -650,8 +649,6 @@ class FoldOp(GroupOp, Prompted):
         return {name: pred[name] for name in self.spec.outputs}
 
     async def finalize(self, gkey, rows, states):
-        if self.on_states is not None:  # optimize, scoring each step's state
-            self.on_states(gkey, states)
         return states[-1] if states else self.empty_state()
 
 

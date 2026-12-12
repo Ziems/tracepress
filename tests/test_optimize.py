@@ -53,47 +53,6 @@ def test_optimize_with_a_metric_function(harbor_dir):
     assert tuned.optimize_report.train_after == 1.0
 
 
-class FirstStepLM(FuncLM):
-    """Flags a looping run at its first step only, and only when its instructions say GOOD."""
-
-    def _answer(self, request):
-        good = "GOOD" in str(request.system)
-
-        def fn(fields):
-            first = not fields["previous_notes"].strip()
-            stuck = good and first and TRUTH[fields["trial"].strip()]
-            return {"notes": "seen", "stuck": str(stuck)}
-
-        self.fn = fn
-        return super()._answer(request)
-
-
-def test_optimize_scores_each_step_of_a_fold(harbor_dir):
-    """A metric with a third argument gets the fold's state after each child: here, was it ever stuck."""
-    src = tp.read.harbor(harbor_dir)
-    judge = src.steps.group_by("trial").lm_fold(
-        "trial, notes, message -> notes, stuck: bool", lm=FirstStepLM(lambda f: {}), instructions="Watch the run."
-    )
-    labels = [{"trial": t, "stuck": v} for t, v in TRUTH.items()]
-    seen = []
-
-    def ever_stuck(row, label, steps):
-        seen.append(len(steps))
-        return float(any(s["stuck"] for s in steps) == label["stuck"])
-
-    tuned = judge.optimize(labels, ever_stuck, budget=20, reflection_lm=Reflector())
-    assert tuned.optimize_report.train_after == 1.0 and "GOOD" in (tuned.instructions or "")
-    assert min(seen) > 1  # every step's state, not only the last
-    assert not any(r.stuck for r in tuned.collect())  # the last state alone never says stuck
-
-
-def test_a_steps_metric_needs_a_fold(harbor_dir):
-    src = tp.read.harbor(harbor_dir)
-    labels = [{"trial": t, "doom_loop": v} for t, v in TRUTH.items()]
-    with pytest.raises(ValueError, match="needs an lm_fold"):
-        detector(src, InstructionLM(lambda f: {})).optimize(labels, lambda row, label, steps: 1.0)
-
-
 def test_optimize_errors(harbor_dir):
     src = tp.read.harbor(harbor_dir)
     labels = pd.DataFrame({"trial": list(TRUTH), "doom_loop": list(TRUTH.values())})
