@@ -19,7 +19,9 @@ print(detector.instructions)                          # the tuned prompt
 - **`labels`** is a DataFrame or list of dicts with the table's key column(s), such as `trial`
   (or `trial` and `step` for a step-level table), plus the right answer.
 - **`metric`** is an output column to match exactly (strings case-insensitively), or a function
-  `fn(row, label)` returning a score, or `(score, feedback)` so GEPA knows what went wrong.
+  `fn(row, label)` returning a score, or `(score, feedback)` so GEPA knows what went wrong. On an
+  `lm_fold`, `fn(row, label, steps)` also gets the fold's state after each child, in order, to
+  score what it said along the way rather than only at the end.
 - **`budget`** caps how many example runs GEPA makes (default 60). `val_frac` (default 0.3) is
   the share of labels held out to score before and after.
 
@@ -56,6 +58,16 @@ detector = steps.group_by("trial").lm_fold("notes, step -> notes, stuck: bool", 
 ...
 tuned = detector.optimize(labels_so_far, metric="stuck")
 judge.update(tuned.instructions)
+```
+
+A live alert fires the first time the judge says `stuck`, so score that, not only its last word:
+
+```python
+def alerted(row, label, steps):
+    flagged = any(state["stuck"] for state in steps)
+    return 1.0 if flagged == label["stuck"] else 0.0
+
+tuned = detector.optimize(labels_so_far, metric=alerted)
 ```
 
 [tp-live-agent-monitoring](https://github.com/Ziems/tp-live-agent-monitoring) does this during

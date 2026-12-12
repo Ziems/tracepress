@@ -7,16 +7,18 @@ misses ("expected True, got False") to propose better instructions.
 
 from __future__ import annotations
 
+import inspect
 import logging
 import random
 import time
 from collections.abc import Callable
-from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any
+from dataclasses import dataclass, field, replace
+from typing import TYPE_CHECKING, Any, cast
 
 from . import runtime, telemetry
 from .adapters.base import RowsAdapter
 from .lm import resolve_lm
+from .operators import FoldOp
 from .rows import Row
 
 if TYPE_CHECKING:
@@ -35,7 +37,21 @@ class _Log:
         log.debug("gepa: %s", message)
 
 
-Metric = str | Callable[[Row | None, dict[str, Any]], Any]
+# A column name, or `metric(row, label)`; on an lm_fold, `metric(row, label, steps)` also gets the
+# fold's state after each child, in order (e.g. to ask whether it was ever `stuck`).
+Metric = str | Callable[[Row | None, dict[str, Any]], Any] | Callable[[Row | None, dict[str, Any], list], Any]
+
+
+def wants_steps(metric: Metric) -> bool:
+    """Whether a callable metric takes a third argument, the fold's state after each child."""
+    if isinstance(metric, str):
+        return False
+    try:
+        params = inspect.signature(metric).parameters.values()
+    except (TypeError, ValueError):
+        return False
+    positional = [p for p in params if p.kind in (p.POSITIONAL_ONLY, p.POSITIONAL_OR_KEYWORD)]
+    return len(positional) >= 3 or any(p.kind == p.VAR_POSITIONAL for p in params)
 
 
 @dataclass
@@ -95,6 +111,9 @@ class LabeledTask:
             raise ValueError(f"optimize: no rows for labeled {dict(zip(self.keys, missing[0]))}")
         self.calls, self.cost = 0, 0.0
         self.tried: set[str] = set()
+        self.steps = wants_steps(metric)
+        if self.steps and spec.op != "lm_fold":
+            raise ValueError(f"optimize: a metric with a `steps` argument needs an lm_fold, not {spec.op}")
 
     def key(self, row: Row) -> tuple:
         return tuple(row.get(k, None) for k in self.keys)
@@ -106,19 +125,36 @@ class LabeledTask:
         self.tried.add(instructions)
         rows = [r for i in examples for r in self.inputs[i]]
         source = RowsAdapter(rows, self.parent_schema).table("rows")
-        out = runtime.run([self.spec.remake(source, instructions)._node], self.max_concurrency)[0]
+        node = self.spec.remake(source, instructions)._node
+        states: dict[tuple, list[dict[str, Any]]] = {}
+        if self.steps:  # have the fold hand over its state after each child
+            make = node.make
+
+            def make_recording():
+                op = make()
+                assert isinstance(op, FoldOp)
+                op.on_states = lambda gkey, s: states.__setitem__(gkey, list(s))
+                return op
+
+            node = replace(node, make=make_recording)
+        out = runtime.run([node], self.max_concurrency)[0]
         stats = runtime.last_run
         assert stats is not None
         # Calls that sent a request: DSPy's disk cache answers the rest, and those report no tokens.
         self.calls += sum(1 for _, prompt, completion, ok in stats.call_log if ok and (prompt or completion))
         self.cost += stats.cost_usd
         got = {self.key(r): r for r in out}
-        return [self.score(got.get(self.label_key(self.labels[i])), self.labels[i]) for i in examples]
+        steps = {self.key(Row(gkey, {})): s for gkey, s in states.items()}
+        return [
+            self.score(got.get(key := self.label_key(self.labels[i])), self.labels[i], steps.get(key, []))
+            for i in examples
+        ]
 
-    def score(self, row: Row | None, label: dict[str, Any]) -> Scored:
+    def score(self, row: Row | None, label: dict[str, Any], steps: list[dict[str, Any]] | None = None) -> Scored:
         output = {k: row.get(k, None) for k in self.spec.outputs} if row is not None else None
         if not isinstance(self.metric, str):
-            result = self.metric(row, label)
+            metric = cast(Callable[..., Any], self.metric)
+            result = metric(row, label, steps or []) if self.steps else metric(row, label)
             score, feedback = result if isinstance(result, tuple) else (result, "")
             return Scored(float(score), output, feedback or f"Scored {float(score):.2f}.")
         want = label[self.metric]
