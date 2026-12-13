@@ -18,7 +18,6 @@ from ..rows import Closed, Event, Key, Row, RowAdded
 from ..schema import Schema
 from .base import (
     STEP_COLUMNS,
-    STEP_RECORD,
     TOOL_CALL_COLUMNS,
     Source,
     emit_step_events,
@@ -84,7 +83,7 @@ class SessionSource(Source):
     def tables(self) -> dict[str, Schema]:
         return {
             "sessions": Schema(self.levels[:2], dict(self.session_columns)),
-            "steps": Schema(self.levels, dict(self.step_columns), {}, STEP_RECORD),
+            "steps": Schema(self.levels, dict(self.step_columns)),
             "tool_calls": Schema((*self.levels, "call"), dict(SESSION_CALL_COLUMNS)),
         }
 

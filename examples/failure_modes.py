@@ -31,7 +31,7 @@ def build(src):
     )
 
     notes = src.steps.lm_map(
-        "step -> what_happened, is_mistake: bool",
+        "source, message, reasoning, tool_calls, observation -> what_happened, is_mistake: bool",
         instructions="Summarize this step of a coding agent's run in one sentence, and say whether it was a mistake. "
         "For a user step (the first one is the task), say what the agent was asked to do.",
     )

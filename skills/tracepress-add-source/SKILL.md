@@ -15,7 +15,7 @@ the source's choice. Existing sources to copy from:
 - `src/tracepress/sources/otel.py`: a variable-depth span tree, kept flat (`spans`) and read
   as steps (`steps`); `otlp.py` is its live version (`bounded = False`)
 - `src/tracepress/sources/base.py`: the `Source` base class, `RowsSource`, shared step
-  constants (`STEP_COLUMNS`, `STEP_RECORD`, `TOOL_CALL_COLUMNS`), and file/time/event helpers
+  constants (`STEP_COLUMNS`, `TOOL_CALL_COLUMNS`), and file/time/event helpers
 
 ## When to use
 

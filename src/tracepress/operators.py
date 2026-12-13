@@ -42,12 +42,6 @@ def supersedes(new: Row, old: Row | None) -> bool:
     return new.values != old.values
 
 
-def whole_record(row: Row, columns: tuple[str, ...] | None) -> dict[str, Any]:
-    """A row as one input value: its `columns` (all of them if None), empty ones dropped."""
-    names = columns if columns is not None else tuple(row.values)
-    return {c: v for c in names if (v := row.values.get(c)) not in (None, "", [], {})}
-
-
 class Operator:
     lineage = False  # set by the runtime for `collect(lineage=True)`
 
@@ -248,12 +242,10 @@ class LMRowOp(AsyncOperator):
         lm=None,
         module: type[dspy.Module] = dspy.Predict,
         on_error: str = "skip",
-        records: dict[str, tuple[str, ...] | None] | None = None,
     ):
         super().__init__(on_error)
         self.sig = sig
         self.inputs = sigs.inputs(sig)
-        self.records = records or {}  # inputs that receive the whole row -> its columns
         self.lm = resolve_lm(lm)
         self.module = module(sig)
         self.seen: dict[Key, Row] = {}
@@ -271,10 +263,7 @@ class LMRowOp(AsyncOperator):
         await super().on_close(prefix)
 
     async def _run(self, row: Row, updated: bool) -> None:
-        inputs = {
-            name: whole_record(row, self.records[name]) if name in self.records else row.get(name)
-            for name in self.inputs
-        }
+        inputs = {name: row.get(name) for name in self.inputs}
         assert self.executor is not None
         pred = await self.guarded(f"row {row.key}", self.executor.call(self.module, self.lm, inputs, op=self.label))
         if pred is not None:
@@ -473,22 +462,17 @@ class LMReduceOp(GroupOp):
         on_error: str = "skip",
         emit_every: int | None = None,
         constants: tuple[str, ...] = (),  # key_names read from the children (one value per group)
-        record: tuple[str, tuple[str, ...] | None] | None = None,  # (child level name, its columns)
     ):
         super().__init__(hier_levels, extra, on_error, emit_every)
         self.batch = emit_every or 1
         self.key_names = tuple(key_names)
         self.constants = constants
         self.child_columns = child_columns
-        self.record = record
         self.children_name = children_name
         self.chunk_chars = chunk_chars or config().reduce_chunk_chars
         self.lm = resolve_lm(lm)
         self._module_cls = module
-        described = child_columns or [sigs.ROWS]
-        if record is not None and record[1] is not None:
-            described = [c for name in described for c in (record[1] if name == record[0] else (name,))]
-        self._reduce_sig = sigs.reduce_signature(sig, self.key_names, described, children_name)
+        self._reduce_sig = sigs.reduce_signature(sig, self.key_names, child_columns or [sigs.ROWS], children_name)
         self.outputs_names = list(sig.output_fields)
         self.reducer = module(self._reduce_sig)
         self._merger: dspy.Module | None = None
@@ -516,13 +500,7 @@ class LMReduceOp(GroupOp):
     def child_record(self, row: Row) -> dict[str, Any]:
         if self.child_columns is None:
             return dict(row.values)
-        out: dict[str, Any] = {}
-        for c in self.child_columns:
-            if self.record is not None and c == self.record[0]:
-                out.update(whole_record(row, self.record[1]))
-            else:
-                out[c] = row.get(c)
-        return out
+        return {c: row.get(c) for c in self.child_columns}
 
     def keys(self, gkey: Key, row: Row) -> dict[str, Any]:
         key = dict(gkey)
@@ -575,14 +553,12 @@ class FoldOp(GroupOp):
         on_error: str = "skip",
         emit_every: int | None = None,
         constants: tuple[str, ...] = (),
-        record: tuple[str, tuple[str, ...] | None] | None = None,
     ):
         super().__init__(hier_levels, extra, on_error, emit_every)
         self.spec = spec
         self.init = init
         self.key_inputs = key_inputs
         self.constants = constants
-        self.record = record
         self.lm = resolve_lm(lm)
         self.module = module(sigs.fold_signature(spec, key_inputs, child_inputs, child_name))
 
@@ -604,8 +580,6 @@ class FoldOp(GroupOp):
                 inputs[name] = row.get(name, None)
             elif name in self.key_inputs:
                 inputs[name] = dict(gkey)[name]
-            elif self.record is not None and name == self.record[0]:
-                inputs[name] = whole_record(row, self.record[1])
             else:
                 inputs[name] = row.get(name)
         assert self.executor is not None

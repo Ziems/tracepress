@@ -39,7 +39,6 @@
         "group": "Cookbooks",
         "pages": [
           "cookbooks/failure-modes",
-          "cookbooks/taxonomies",
           "cookbooks/frustration",
           "cookbooks/grafana"
         ]
@@ -56,7 +55,7 @@
   },
   "redirects": [
     { "source": "/models", "destination": "/guides/models" },
-    { "source": "/pipelines", "destination": "/cookbooks/taxonomies" },
+    { "source": "/pipelines", "destination": "/cookbooks/failure-modes" },
     { "source": "/cookbooks/sources", "destination": "/guides/sources" },
     { "source": "/cookbooks/live", "destination": "/guides/live" },
     { "source": "/cookbooks/export", "destination": "/guides/sinks" },

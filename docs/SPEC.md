@@ -12,7 +12,7 @@ Both static datasets and live streams, with almost identical pipeline code.
 - **Tables are immutable.** Every operation returns a new table (Spark DataFrame style).
 - **Rows carry a hierarchical key**, e.g. `benchmark > task > trial > step`. Derived rows
   inherit their parent's key, which gives lineage / drill-down for free.
-- **Signatures are one-line DSPy strings**: `"step -> what_happened, is_mistake: bool"`.
+- **Signatures are one-line DSPy strings**: `"source, message, tool_calls -> what_happened, is_mistake: bool"`.
   A full `dspy.Signature` class is also accepted for complex cases.
   Inputs bind to columns by name; outputs become new columns.
 - **Operators are prefixed `lm_`** when they call an LLM.
@@ -87,8 +87,6 @@ Same by-name binding as `lm_map`, with one change inside a reduce:
 - A column the schema knows is constant within the group (its `grain` is at or above the
   group's depth: Harbor's `model` on steps, or anything joined from `trials`) also binds as a
   scalar, and is carried onto the output rows.
-- The child level's name (`step` when grouping steps) receives each child's whole record
-  (the schema's `record` columns), as does `lm_map("step -> ...")` for one row.
 
 ```python
 per_trial.group_by("task").lm_reduce(
@@ -148,7 +146,7 @@ results are combined with the merge signature.
   (strings case-insensitively), or `fn(row, label) -> score | (score, feedback)`.
 - The step's input rows are collected once. Each candidate runs only the rebuilt step over the
   labeled examples GEPA picks, through a `RowsSource` that keeps the input table's schema (so
-  group constants and whole-row inputs bind as before). GEPA reflects on inputs, outputs and
+  group constants bind as before). GEPA reflects on inputs, outputs and
   feedback such as "Expected doom_loop=True, got False". The result is the same step with the best
   instructions, plus `.optimize_report` (train and held-out scores before and after, candidates,
   LM calls and cost of running the step; reflection calls aren't counted). GEPA's progress goes

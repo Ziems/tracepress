@@ -28,19 +28,17 @@ signature:
 
 ```python
 notes = src.steps.lm_map(
-    "step -> what_happened, is_mistake: bool",
+    "source, message, reasoning, tool_calls, observation -> what_happened, is_mistake: bool",
     instructions="Summarize this step in one sentence and say whether it was a mistake.")
 ```
 
-Inputs on the left bind to columns by name, and outputs on the right become new columns. An
-input named after the row's level (`step` on a steps table) gets the whole row: its message,
-reasoning, tool calls and output. Outputs are strings unless you give a type (`bool`,
-`list[str]`, `Literal['a', 'b']`, …).
+Inputs on the left bind to columns (or key levels) by name, and outputs on the right become new
+columns. Outputs are strings unless you give a type (`bool`, `list[str]`, `Literal['a', 'b']`, …).
 
 Two relatives of `lm_map`:
 
 - `lm_filter("message -> is_error: bool")` keeps only rows where the one bool output is true.
-- `lm_extract("step -> failures: list[str]")` makes one new row per item of a list output.
+- `lm_extract("source, message, tool_calls -> failures: list[str]")` makes one new row per item of a list output.
 
 Plain-Python `filter` and `map` work the same way without an LLM, which makes them the cheap
 way to drop rows before you pay for calls:
@@ -106,7 +104,8 @@ top.inputs()[0].inputs()      # ...down to a run's steps
 state. Fields on both sides of the arrow are the state:
 
 ```python
-progress = src.steps.group_by("trial").lm_fold("progress, step -> progress, stuck: bool")
+progress = src.steps.group_by("trial").lm_fold(
+    "progress, source, message, reasoning, tool_calls, observation -> progress, stuck: bool")
 ```
 
 Each call reads the previous `progress` and the newest step, and writes the new `progress`.

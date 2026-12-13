@@ -10,7 +10,7 @@ from typing import Any
 
 from ..rows import Closed, Event, Key, Row, RowAdded
 from ..schema import Schema
-from .base import IMAGE_PLACEHOLDER, STEP_COLUMNS, STEP_RECORD, TOOL_CALL_COLUMNS, Source, find_files
+from .base import IMAGE_PLACEHOLDER, STEP_COLUMNS, TOOL_CALL_COLUMNS, Source, find_files
 
 
 def clean_content(content: Any) -> Any:
@@ -103,7 +103,7 @@ class ATIFSource(Source):
             "trajectories": Schema(
                 ("trajectory",), {"agent": str, "model": str, "n_steps": int, "final_metrics": dict}
             ),
-            "steps": Schema(("trajectory", "step"), dict(STEP_COLUMNS), {}, STEP_RECORD),
+            "steps": Schema(("trajectory", "step"), dict(STEP_COLUMNS)),
             "tool_calls": Schema(("trajectory", "step", "call"), dict(TOOL_CALL_COLUMNS)),
         }
 

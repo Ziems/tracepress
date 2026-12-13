@@ -305,7 +305,7 @@ def test_tables_endpoint_uses_json_not_pickle(server):
     import urllib.request
 
     client = tp.connect(server.address)
-    schema = Schema(("trial", "step"), {"message": str, "reward": float}, {"reward": 1}, ("message",))
+    schema = Schema(("trial", "step"), {"message": str, "reward": float}, {"reward": 1})
     client.declare({"steps": schema})
     with urllib.request.urlopen(f"http://{server.address}/tables") as resp:
         assert "application/json" in resp.headers["Content-Type"]

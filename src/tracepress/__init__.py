@@ -2,7 +2,7 @@
 
 from importlib.metadata import PackageNotFoundError, version
 
-from . import pipelines, read, sinks, watch
+from . import read, sinks, watch
 from .lm import LM, configure
 from .plan import GroupedTable, Table, acollect, ato, collect, every, rows_to_pandas, to
 from .rows import Closed, Row, RowAdded, RowUpdated
@@ -48,7 +48,6 @@ __all__ = [
     "from_pandas",
     "from_rows",
     "last_run",
-    "pipelines",
     "read",
     "replay",
     "rows_to_pandas",

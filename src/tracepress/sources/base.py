@@ -28,9 +28,6 @@ STEP_COLUMNS: dict[str, Any] = {
     "is_sidechain": bool,
 }
 
-# What `step` means as an LM input (`"step -> summary"`): the step's content, without bookkeeping.
-STEP_RECORD = ("source", "message", "reasoning", "tool_calls", "observation")
-
 TOOL_CALL_COLUMNS: dict[str, Any] = {"name": str, "arguments": dict, "result": str, "timestamp": str}
 
 _SCALAR_TYPES = (bool, int, float, str, list, dict)

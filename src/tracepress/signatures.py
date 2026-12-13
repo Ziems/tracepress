@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from collections.abc import Iterable
 from dataclasses import dataclass
-from typing import Any, Literal
+from typing import Any
 
 import dspy
 
@@ -37,15 +37,6 @@ def with_column_types(sig: SigLike, parsed: type[dspy.Signature], types: dict[st
             continue
         parsed = parsed.with_updated_fields(name, type_=type_ | None)
     return parsed
-
-
-def as_record(sig: type[dspy.Signature], name: str) -> type[dspy.Signature]:
-    """Make input `name` take a whole row (a dict of its columns)."""
-    return sig.with_updated_fields(name, type_=dict, desc=f"the whole {name}: its fields as a dict")
-
-
-def with_choices(sig: type[dspy.Signature], name: str, choices: Iterable[str]) -> type[dspy.Signature]:
-    return sig.with_updated_fields(name, type_=Literal[tuple(choices)])
 
 
 def inputs(sig: type[dspy.Signature]) -> list[str]:
@@ -142,7 +133,7 @@ class FoldSpec:
 
 def parse_fold(sig: str, instructions: str | None = None) -> FoldSpec:
     if not isinstance(sig, str) or "->" not in sig:
-        raise TypeError('lm_fold takes a string signature such as "progress, step -> progress, stuck: bool"')
+        raise TypeError('lm_fold takes a string signature such as "progress, message -> progress, stuck: bool"')
     lhs, rhs = (side.strip() for side in sig.split("->", 1))
     ins_sig = dspy.Signature(f"{lhs} -> fold_output__")
     outs_sig = dspy.Signature(f"fold_input__ -> {rhs}")
@@ -150,7 +141,7 @@ def parse_fold(sig: str, instructions: str | None = None) -> FoldSpec:
     state = [name for name in outs_sig.output_fields if name in ins]
     if not state:
         raise ValueError(
-            f"lm_fold needs at least one state field on both sides of the arrow, e.g. 'progress, step -> progress'; got {sig!r}"
+            f"lm_fold needs at least one state field on both sides of the arrow, e.g. 'progress, message -> progress'; got {sig!r}"
         )
     return FoldSpec(
         inputs=ins,

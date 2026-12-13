@@ -1,5 +1,5 @@
 ---
-title: Load traces
+title: Load trace sources
 description: "Read traces from Harbor, ATIF, Claude Code, Codex, OpenTelemetry, or your own source."
 ---
 
@@ -20,9 +20,6 @@ column conventions, so a pipeline written for one format ports directly to the o
 | `timestamp` | `str` | ISO-8601 timestamp (used by `tp.replay`) |
 | `metrics` | `dict` | Per-step token / usage metrics |
 | `is_sidechain` | `bool` | `True` for subagent steps |
-
-Using `"step -> ..."` in a signature passes the five content columns (`source`, `message`,
-`reasoning`, `tool_calls`, `observation`) as one record, without bookkeeping fields.
 
 ## Harbor & ATIF
 
@@ -80,7 +77,7 @@ Turn already-collected rows or a DataFrame into a static table—handy for custo
 saving expensive lower-level steps to disk and iterating on higher-level reduces:
 
 ```python
-# Reuse collected rows (pass schema=table.schema to keep grain / record metadata)
+# Reuse collected rows (pass schema=table.schema to keep grain metadata)
 steps_table = tp.from_rows(saved_rows)
 
 # Or start from any pandas DataFrame (outermost key level first)

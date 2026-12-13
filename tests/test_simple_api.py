@@ -1,4 +1,4 @@
-"""Short pipelines: `src.steps`, whole-row inputs, joins, group constants, whole-table reduces."""
+"""Short pipelines: `src.steps`, joins, group constants, whole-table reduces."""
 
 import asyncio
 import json
@@ -34,14 +34,12 @@ def test_tables_as_attributes(harbor_dir):
         _ = src.stepz
 
 
-def test_step_input_is_the_whole_step(harbor_dir):
+def test_step_level_input_is_the_step_id(harbor_dir):
     lm = echo(summary="did a thing")
-    rows = tp.read.harbor(harbor_dir).steps.lm_map("step -> summary", lm=lm).collect()
+    rows = tp.read.harbor(harbor_dir).steps.lm_map("step, source, message, tool_calls -> summary", lm=lm).collect()
     assert len(rows) == 9 and rows[0].summary == "did a thing"
-    step = next(s for s in map(json.loads, (f["step"] for f in lm.seen)) if s["message"] == "Looking around.")
-    assert step["source"] == "agent"
-    assert step["tool_calls"][0]["name"] == "Bash"
-    assert "timestamp" not in step and "model" not in step  # bookkeeping columns stay out
+    looking = next(f for f in lm.seen if f["message"] == "Looking around.")
+    assert looking["step"] == "2" and looking["source"] == "agent" and "Bash" in looking["tool_calls"]
 
 
 def test_trials_have_instruction(harbor_dir):
@@ -87,7 +85,7 @@ def test_reduce_lifts_group_constants_and_carries_them(harbor_dir):
 
 def test_hierarchy_compares_trials_by_model(harbor_dir):
     src = tp.read.harbor(harbor_dir)
-    summaries = src.steps.lm_map("step -> summary", lm=echo(summary="s"))
+    summaries = src.steps.lm_map("source, message, tool_calls -> summary", lm=echo(summary="s"))
     trajectories = (
         summaries.join(src.trials, on="trial")
         .group_by("trial")
@@ -104,26 +102,26 @@ def test_hierarchy_compares_trials_by_model(harbor_dir):
     assert trials[0]["model"] == "anthropic/claude-opus-5"
 
 
-def test_reduce_over_whole_steps(harbor_dir):
+def test_reduce_over_all_rows_with_rows_keyword(harbor_dir):
     lm = echo(doom_loop="False")
-    rows = tp.read.harbor(harbor_dir).steps.group_by("trial").lm_reduce("step -> doom_loop: bool", lm=lm).collect()
+    rows = tp.read.harbor(harbor_dir).steps.group_by("trial").lm_reduce("rows -> doom_loop: bool", lm=lm).collect()
     assert [r.doom_loop for r in rows] == [False] * 3
     steps = json.loads(lm.seen[0]["steps"])
-    assert steps[0] == {"source": "user", "message": "Please solve alpha."}
+    assert steps[0]["source"] == "user" and steps[0]["message"] == "Please solve alpha."
 
 
-def test_fold_reads_whole_step_and_constants(harbor_dir):
+def test_fold_reads_step_columns_and_constants(harbor_dir):
     src = tp.read.harbor(harbor_dir)
     lm = echo(progress="p")
     rows = (
         src.steps.join(src.trials, on="trial")
         .group_by("trial")
-        .lm_fold("progress, instruction, step -> progress", lm=lm)
+        .lm_fold("progress, instruction, source, message, tool_calls -> progress", lm=lm)
         .collect()
     )
     assert len(rows) == 3
     assert lm.seen[0]["instruction"] == "Please solve alpha."
-    assert json.loads(lm.seen[0]["step"])["message"] == "Please solve alpha."
+    assert lm.seen[0]["message"] == "Please solve alpha."
 
 
 def test_group_by_nothing_reduces_the_whole_table(harbor_dir):
@@ -391,7 +389,7 @@ def test_reduce_preserves_signature_descriptions_and_fold_exposes_default_instru
     assert op.reducer.signature.input_fields["reward"].json_schema_extra["desc"] == "verifier score"
     assert op._merger is None and op._runner is None  # built lazily
 
-    fold = src.steps.group_by("trial").lm_fold("progress, step -> progress", lm=echo(progress="p"))
+    fold = src.steps.group_by("trial").lm_fold("progress, message -> progress", lm=echo(progress="p"))
     assert fold.instructions and "progress" in fold.instructions
 
 

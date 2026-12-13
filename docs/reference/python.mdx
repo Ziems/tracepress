@@ -42,7 +42,7 @@ Calls, tokens, cost, errors and time for the latest run, even one still going. `
 ## Sources
 
 A source has one or more tables, as attributes (`src.steps`) or by name (`src.table("steps")`).
-See [Load traces](/guides/sources).
+See [Load trace sources](/guides/sources).
 
 | Function | Reads | Tables (levels) |
 |---|---|---|
@@ -54,7 +54,7 @@ See [Load traces](/guides/sources).
 | `tp.watch.otlp(port=4318, host="127.0.0.1", settle=2.0, idle_timeout=300.0)` | Live traces over OTLP/HTTP at `/v1/traces`. | same as `read.otel` |
 | `tp.replay(source, speed=None, seed=0, drop_closes=0.0, shuffle_within=0, duplicates=0.0, start=None)` | A stored source played back as a stream, in timestamp order. `speed=30` is 30x real time. `start` (a time) puts every table on one clock; by default each starts from its own first row. The other arguments inject faults for testing. | same as `source` |
 | `tp.from_pandas(df, levels)` | A DataFrame; `levels` are the key columns, outermost first. | a single table |
-| `tp.from_rows(rows, schema=None)` | Rows you collected earlier. Pass `schema=` to keep grain and record metadata. | a single table |
+| `tp.from_rows(rows, schema=None)` | Rows you collected earlier. Pass `schema=` to keep grain metadata. | a single table |
 
 ### `tp.Source`
 
@@ -182,11 +182,6 @@ The base class for your own sinks. Implement `async write(rows)`. You can also o
 `async open(schema, pipeline)`, `async closed(prefix)` and `async close()`. Set
 `finals_only = False` to receive provisional rows too (upserting by `row.key`), and
 `batch_size = 1` for immediate alerting sinks (default `100`).
-
-## Built-in pipelines
-
-`tp.pipelines.harbor` has the Terminal-Bench failure taxonomies. See
-[Built-in pipelines](/cookbooks/taxonomies).
 
 ## Next steps
 

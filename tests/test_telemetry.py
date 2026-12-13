@@ -44,21 +44,24 @@ def secret_table():
 
 
 def test_one_event_per_run_with_counts(sent, harbor_dir):
-    def fn(fields):
-        if "tool_calls" in fields:
-            return {"digest": "d"}
-        return {"matched": "False", "rationale": "r"}
-
-    tp.pipelines.harbor.trajectory_taxonomy(tp.read.harbor(harbor_dir), lm=FuncLM(fn)).collect()
+    src = tp.read.harbor(harbor_dir)
+    notes = (
+        src.steps.join(src.trials, on="trial", columns=["reward"])
+        .filter(lambda r: r.reward is None or r.reward < 1)
+        .lm_map("source, message -> digest", lm=FuncLM(lambda f: {"digest": "d"}))
+    )
+    per_trial = notes.group_by("trial").lm_reduce("digest -> summary", lm=FuncLM(lambda f: {"summary": "s"}))
+    per_trial._node.pipeline = "example.pipeline"
+    per_trial.collect()
     _wait()
     (event,) = sent
     assert event["event"] == "run_completed" and event["api_key"] == "phc_test"
     props = event["properties"]
-    # alpha__2 is the only failed trial with a trajectory: 3 digests, then 9 judges.
-    assert props["calls"] == 12 and props["ok"] and props["error_type"] is None
-    assert props["llm_calls_by_op"] == {"lm_map": 12}
-    assert props["ops"] == {"join": 1, "filter": 1, "map": 2, "lm_map": 2, "reduce": 1, "explode": 1}
-    assert props["sources"] == ["harbor"] and props["pipelines"] == ["harbor.trajectory_taxonomy"]
+    # alpha__2 is the only failed trial with a trajectory: 3 step maps, then 1 trial reduce.
+    assert props["calls"] == 4 and props["ok"] and props["error_type"] is None
+    assert props["llm_calls_by_op"] == {"lm_map": 3, "lm_reduce": 1}
+    assert props["ops"] == {"join": 1, "filter": 1, "lm_map": 1, "lm_reduce": 1}
+    assert props["sources"] == ["harbor"] and props["pipelines"] == ["example.pipeline"]
     assert props["models"][0]["gateway"] == "custom" and props["primary_model"] == "custom:custom"
     assert props["$process_person_profile"] is False and props["$geoip_disable"] is True
 
