@@ -20,34 +20,24 @@ Both taxonomies are plain module-level data; pass your own to override them.
 
 from __future__ import annotations
 
-import json
 from dataclasses import dataclass
 from typing import Any
 
 import dspy
 
-from ..adapters.base import Adapter
 from ..plan import Table
 from ..rows import Row
 from ..signatures import parse, with_choices
+from ..sources.base import Source
 
 # --- Inputs -----------------------------------------------------------------------------
 
-# Every agent-trace adapter's steps have these columns, so they go into signatures as they
+# Every agent-trace source's steps have these columns, so they go into signatures as they
 # are, e.g. f"{STEP_INPUTS} -> what_happened". DSPy labels each field; nothing is cut.
 STEP_INPUTS = "source, message, reasoning, tool_calls: list[dict], observation"
 
 # The same for one row of a `tool_calls` table.
 CALL_INPUTS = "name, arguments: dict, result"
-
-
-def clip(value: Any, limit: int) -> str:
-    """Text of at most about `limit` chars, keeping the head and the tail. For printing, not prompts."""
-    text = value if isinstance(value, str) else json.dumps(value, default=str)
-    if len(text) <= limit:
-        return text
-    head, tail = text[: limit * 2 // 3], text[-(limit // 3) :]
-    return f"{head}\n... [{len(text) - len(head) - len(tail)} chars omitted] ...\n{tail}"
 
 
 def _failed(reward: float | None) -> bool:
@@ -217,11 +207,11 @@ def _transcript(rows: list[Row]) -> dict[str, Any]:
 
 
 def trajectory_taxonomy(
-    src: Adapter, *, failed_only: bool = True, lm=None, modes: dict[str, Mode] | None = None
+    src: Source, *, failed_only: bool = True, lm=None, modes: dict[str, Mode] | None = None
 ) -> Table:
     """One row per (trial, failure mode): `matched: bool` and a `rationale` citing steps.
 
-    Keys are `dataset > task > trial > model > reward > mode`; columns include
+    Keys are `dataset > task > trial > mode`; columns include `model`, `reward`,
     `failure_mode`, `mode_class`, `transcript` and `n_steps`. Trials without a trajectory
     (the agent crashed before writing one) are skipped. Costs one LM call per step plus one
     per mode per trial; `trajectory_labels_wide` pivots to one row per trial.
@@ -231,12 +221,10 @@ def trajectory_taxonomy(
     if failed_only:
         steps = steps.filter(lambda r: _failed(r.reward))
     digests = steps.lm_map(f"{STEP_INPUTS} -> digest", instructions=DIGEST_INSTRUCTIONS, lm=lm)
-    per_trial = digests.group_by("trial", "model", "reward").reduce(
-        _transcript, columns={"transcript": str, "n_steps": int}
-    )
+    per_trial = digests.group_by("trial").reduce(_transcript, columns={"transcript": str, "n_steps": int})
     judged = (
         per_trial.map(lambda r: {"modes": list(modes)}, columns={"modes": list})
-        .explode("modes", level="mode", keep=("transcript", "n_steps"))
+        .explode("modes", level="mode", keep=("model", "reward", "transcript", "n_steps"))
         .map(
             lambda r: _mode_columns(modes[r.mode], r.mode),
             columns={"failure_mode": str, "mode_class": str, "rubric": str},
@@ -256,16 +244,19 @@ def _mode_columns(mode: Mode, mode_id: str) -> dict[str, Any]:
 def trajectory_labels_wide(rows: list[Row]) -> list[dict[str, Any]]:
     """Pivot `trajectory_taxonomy` rows to one dict per trial.
 
-    Each dict has the trial's key fields, `<mode>: bool` and `<mode>_rationale` per mode,
-    and `<class>: bool`, true when any mode in that class matched. A mode whose judge call
-    was skipped is left out, and its class is false unless another of its modes matched.
+    Each dict has the trial's key fields, `model` and `reward` when present, `<mode>: bool`
+    and `<mode>_rationale` per mode, and `<class>: bool`, true when any mode in that class
+    matched. A mode whose judge call was skipped is left out, and its class is false unless
+    another of its modes matched.
     """
     classes = {row.mode_class for row in rows}
     by_trial: dict[tuple, dict[str, Any]] = {}
     for row in rows:
         key = dict(row.key)
+        extra = {c: row.get(c) for c in ("model", "reward") if c in row.values}
         out = by_trial.setdefault(
-            row.key[:-1], {**{k: v for k, v in key.items() if k != "mode"}, **dict.fromkeys(classes, False)}
+            row.key[:-1],
+            {**{k: v for k, v in key.items() if k != "mode"}, **extra, **dict.fromkeys(classes, False)},
         )
         out[row.failure_mode] = bool(row.matched)
         out[f"{row.failure_mode}_rationale"] = row.rationale
@@ -428,7 +419,7 @@ def _snap(taxonomy: dict[str, list[str]], row: Row) -> dict[str, Any]:
 
 
 def step_taxonomy(
-    src: Adapter, *, failed_only: bool = False, lm=None, taxonomy: dict[str, list[str]] | None = None
+    src: Source, *, failed_only: bool = False, lm=None, taxonomy: dict[str, list[str]] | None = None
 ) -> Table:
     """One row per failed tool call, with `error_category` and `error_subcategory`.
 

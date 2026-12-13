@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -9,8 +10,14 @@ from typing import Any
 Key = tuple[tuple[str, Any], ...]
 
 
-def key_levels(key: Key) -> tuple[str, ...]:
-    return tuple(level for level, _ in key)
+def plain_values(values: dict[str, Any]) -> dict[str, Any]:
+    """Turn Pydantic models in a row's values into plain dicts."""
+    return {k: v.model_dump() if hasattr(v, "model_dump") else v for k, v in values.items()}
+
+
+def json_safe(values: dict[str, Any]) -> dict[str, Any]:
+    """Row values as JSON can carry them: Pydantic models as dicts, anything else odd as a string."""
+    return json.loads(json.dumps(plain_values(values), default=str))
 
 
 def is_prefix(prefix: Key, key: Key) -> bool:

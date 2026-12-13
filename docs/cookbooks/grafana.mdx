@@ -1,0 +1,75 @@
+---
+title: Live dashboard in Grafana
+description: "Run TracePress alongside Grafana, Tempo and Loki with Docker Compose, and query evaluation spans and logs."
+---
+
+This cookbook shows how to run TracePress pipelines into Grafana so evaluation verdicts sit side
+by side with the agents' own traces in Tempo and Loki. For general sink configuration (Datadog,
+Langfuse, `updates=True`, and custom sinks), see the [Sinks guide](/guides/sinks).
+
+## Try it locally with Docker Compose
+
+[examples/grafana](https://github.com/Ziems/tracepress/tree/main/examples/grafana) runs Grafana
+(with Tempo, Loki and Prometheus) and a TracePress server with Docker Compose. Its demo script
+replays a few minutes of agent runs across three models and five tasks, and the provisioned
+dashboard fills in as they arrive:
+
+```bash
+cd examples/grafana && docker compose up -d --build && cd ../..
+uv run python examples/grafana/demo.py      # then open http://localhost:3000/d/tracepress
+```
+
+<img src="/images/grafana-dashboard.png" alt="The TracePress results dashboard in Grafana: healthy rate, verdicts over time, verdict mix, healthy rate by model, problems by task and the most common problems" />
+
+- **At a glance:** runs evaluated, healthy rate, looping and failed counts, and average score.
+- **Verdicts:** over time and the overall mix.
+- **Where it goes wrong:** healthy rate by model, problems by task, and the most common reasons.
+- **The agents themselves:** tool calls, LLM latency, and tool error rates from Tempo's span
+  metrics, sitting next to TracePress's verdicts.
+- **Every result** in a table, with problem runs clickable straight into Tempo (each with the
+  TracePress evaluation span inside the agent's trace).
+
+## Full live-monitoring reference repo
+
+[Live Agent Monitoring in a Dashboard](https://github.com/Ziems/tp-live-agent-monitoring) monitors
+five coding agents on Terminal-Bench in Grafana as they run: a live leaderboard, an LM judge
+flagging runs that look stuck or headed for failure, and a diagnosis of every failure. A copy
+plays on a loop at [dashboard-demo.tracepress.ai](https://dashboard-demo.tracepress.ai).
+
+It requires no Grafana plugins—the result panels read the OTLP sink's spans and logs, and the
+agent panels read Tempo's span metrics.
+
+## Build your own panels
+
+Loki stores a log record's attributes as structured metadata (dots turned into underscores), and
+Tempo stores them as span attributes:
+
+| The sink sends | Query it in Loki (LogQL) | Query it in Tempo (TraceQL) |
+|---|---|---|
+| `gen_ai.evaluation.name` | `gen_ai_evaluation_name` | `span.gen_ai.evaluation.name` |
+| `gen_ai.evaluation.score.label` | `gen_ai_evaluation_score_label` | `span.gen_ai.evaluation.score.label` |
+| `gen_ai.evaluation.score.value` | `gen_ai_evaluation_score_value` | `span.gen_ai.evaluation.score.value` |
+| `tracepress.<column>` | `tracepress_<column>` | `span.tracepress.<column>` |
+
+```text
+# Verdicts over time (LogQL)
+sum by (gen_ai_evaluation_score_label) (
+  count_over_time({service_name="tracepress"} | gen_ai_evaluation_name="trace-health" [$__interval]))
+
+# Average score (LogQL)
+avg(avg_over_time({service_name="tracepress"} | unwrap gen_ai_evaluation_score_value [$__interval]))
+
+# Runs that weren't healthy (TraceQL)
+{resource.service.name="tracepress" && span.gen_ai.evaluation.score.label != "healthy"}
+```
+
+## Next steps
+
+<CardGroup cols={2}>
+  <Card title="Sinks" icon="arrow-up-right-from-square" href="/guides/sinks">
+    Datadog, Langfuse, `updates=True`, `tp.to()`, and writing custom sinks.
+  </Card>
+  <Card title="Live pipelines" icon="radio" href="/guides/live">
+    Stream traces live from OTLP exporters or `tp.replay`.
+  </Card>
+</CardGroup>

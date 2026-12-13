@@ -1,7 +1,7 @@
 import pytest
 
 import tracepress as tp
-from tracepress.adapters.atif import IMAGE_PLACEHOLDER
+from tracepress.sources.base import IMAGE_PLACEHOLDER
 
 
 def test_trials_table(harbor_dir):
@@ -61,12 +61,6 @@ def test_missing_paths(tmp_path):
         tp.read.harbor(tmp_path)
 
 
-@pytest.mark.parametrize("reader", ["dspy", "chatgpt"])
-def test_placeholder_adapters_raise(reader):
-    with pytest.raises(NotImplementedError, match="isn't implemented yet"):
-        getattr(tp.read, reader)("anything")
-
-
 def test_atif_reader_jsonl(harbor_dir, tmp_path):
     trajectories = [harbor_dir / "trials" / name / "agent" / "trajectory.json" for name in ("alpha__1", "beta__1")]
     (tmp_path / "bundles").mkdir()
@@ -112,3 +106,21 @@ def test_dataset_from_regrade_lock(tmp_path):
     (trials / "alpha__1" / "lock.json").write_text(json.dumps({"source_trial": {"task": {"source": "bench/bench"}}}))
     (row,) = tp.read.harbor(tmp_path / "job").table("trials").collect()
     assert row.key[0] == ("dataset", "bench/bench")
+
+
+def test_harbor_join_reads_each_trajectory_once(harbor_dir, monkeypatch):
+    from tracepress.sources import harbor as harbor_mod
+
+    reads = []
+    orig = harbor_mod.load_json
+
+    async def counting(path):
+        if path.name == "trajectory.json":
+            reads.append(path)
+        return await orig(path)
+
+    monkeypatch.setattr(harbor_mod, "load_json", counting)
+    src = tp.read.harbor(harbor_dir)
+    rows = src.steps.join(src.trials, on="trial").collect()
+    assert len(rows) == 9
+    assert len(reads) == len(set(reads)) == 3

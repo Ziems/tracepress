@@ -30,13 +30,13 @@ def main(argv: list[str] | None = None) -> None:
     args = parser.parse_args(argv)
 
     if args.command == "serve":
-        from .server.app import LOCAL_HOSTS
+        from .server.app import check_host
         from .server.app import serve as run
 
-        if args.host not in LOCAL_HOSTS and not args.token:
-            parser.error(
-                f"--host {args.host} lets anyone who can reach it run code here; set TRACEPRESS_TOKEN (or pass --token) too"
-            )
+        try:
+            check_host(args.host, args.token)
+        except ValueError as e:
+            parser.error(f"{e} (set TRACEPRESS_TOKEN or pass --token)")
         if args.lm:
             from .lm import configure
 

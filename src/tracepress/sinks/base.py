@@ -17,7 +17,7 @@ from typing_extensions import Self
 
 from .. import telemetry
 from ..operators import supersedes
-from ..rows import Closed, Event, Key, Row, RowAdded, RowUpdated
+from ..rows import Closed, Event, Key, Row, RowAdded, RowUpdated, is_prefix
 from ..schema import Schema
 
 log = logging.getLogger("tracepress")
@@ -31,6 +31,7 @@ class Sink(ABC):
     """
 
     finals_only: bool = True
+    batch_size: int = 100
 
     @property
     def kind(self) -> str:
@@ -79,7 +80,12 @@ class SinkWriter:
     """
 
     def __init__(
-        self, sinks: list[Sink], schema: Schema, pipeline: str | None = None, batch: int = 100, every: float = 1.0
+        self,
+        sinks: list[Sink],
+        schema: Schema,
+        pipeline: str | None = None,
+        batch: int | None = None,
+        every: float = 1.0,
     ):
         for sink in sinks:
             if not isinstance(sink, Sink):
@@ -120,6 +126,8 @@ class SinkWriter:
         if isinstance(event, Closed):
             await self.flush()
             for state in self.states:
+                for key in [k for k in state.seen if is_prefix(event.prefix, k)]:
+                    del state.seen[key]
                 await self._guard(state, state.sink.closed(event.prefix))
             return
         if not isinstance(event, (RowAdded, RowUpdated)):
@@ -132,7 +140,8 @@ class SinkWriter:
                 continue
             state.seen[row.key] = row
             state.pending.append(row)
-            full = full or len(state.pending) >= self.batch
+            limit = self.batch if self.batch is not None else state.sink.batch_size
+            full = full or len(state.pending) >= limit
         if full:
             await self.flush()
 

@@ -25,18 +25,17 @@ from pathlib import Path
 from typing import Any, ClassVar
 
 from .atif import clean_content
+from .base import duration_s, find_files
 from .sessions import (
     SESSION_STEP_COLUMNS,
     Parsed,
-    SessionAdapter,
     SessionFile,
-    find_files,
+    SessionSource,
     first_prompt,
     join,
     new_step,
     read_head,
     read_lines,
-    seconds,
     select,
 )
 
@@ -171,7 +170,7 @@ def owners(files: list[SessionFile]) -> dict[str, str]:
     return owner
 
 
-class ClaudeCodeAdapter(SessionAdapter):
+class ClaudeCodeSource(SessionSource):
     """Claude Code / Agent SDK sessions. Levels: project > session > step (> call)."""
 
     session_columns: ClassVar[dict[str, Any]] = SESSION_COLUMNS
@@ -230,7 +229,7 @@ class ClaudeCodeAdapter(SessionAdapter):
                 "entrypoint": first.get("entrypoint"),
                 "started_at": started,
                 "finished_at": finished,
-                "duration_s": seconds(started, finished),
+                "duration_s": duration_s(started, finished),
                 "n_steps": len(steps),
                 "n_subagents": len({s["agent_id"] for s in steps if s["agent_id"]}),
                 "n_tool_errors": sum(1 for s in steps if not s["inherited"] for c in s["tool_calls"] if c["is_error"]),
@@ -260,7 +259,7 @@ def read_claude_code(
     limit: int | None = None,
     subagents: bool = True,
     inherited: bool = False,
-) -> ClaudeCodeAdapter:
+) -> ClaudeCodeSource:
     """Claude Code or Agent SDK sessions.
 
     `path` is `~/.claude/projects` by default (or `$CLAUDE_CONFIG_DIR/projects`); it can also
@@ -281,4 +280,4 @@ def read_claude_code(
     found = select(found, project, limit)
     if not found:
         raise FileNotFoundError(f"no Claude Code sessions found at {root}")
-    return ClaudeCodeAdapter(found, inherited)
+    return ClaudeCodeSource(found, inherited)

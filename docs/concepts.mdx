@@ -118,7 +118,15 @@ Sources emit events: a row arrived, or a group closed (a trial finished). A stor
 every row and then every close; a live one emits them as they happen. The engine can't tell
 the difference, so every pipeline above runs unchanged on a live stream. `.collect()` returns
 final rows, and `.events()` streams every result as it's produced. See
-[Live pipelines](/cookbooks/live).
+[Live pipelines](/guides/live).
+
+## Sources and sinks
+
+TracePress pipelines have one symmetric I/O model: **sources** put traces in (`tp.read.*` for
+stored runs, `tp.watch.*` for live streams, or your own `tp.Source`), and **sinks** take results
+out (`table.to(sink)`, `tp.to({a: sink_a, b: sink_b})`, or `client.register(..., sinks=[...])`).
+`tp.sinks.otlp()` exports results as OpenTelemetry spans and logs to Grafana, Datadog, Langfuse,
+or Phoenix; subclass `tp.Sink` for Slack, databases, or webhooks.
 
 ## Reruns and the cache
 

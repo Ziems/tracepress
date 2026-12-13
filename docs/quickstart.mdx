@@ -19,7 +19,7 @@ os.environ["OPENROUTER_API_KEY"] = "sk-or-..."
 tp.configure(lm="openrouter:openai/gpt-6-luna")
 ```
 
-See [Choose a model](/models) for other providers and local models.
+See [Choose a model](/guides/models) for other providers and local models.
 
 ## Why did these runs fail?
 
@@ -122,7 +122,7 @@ per_trial.to(tp.sinks.otlp("http://localhost:4318", label="failure_mode", explan
 ```
 
 For traces that came from OpenTelemetry, each result sits inside the trace it's about. See
-[Send results to Grafana](/cookbooks/export).
+[Sinks](/guides/sinks).
 
 ## Next steps
 
@@ -130,16 +130,19 @@ For traces that came from OpenTelemetry, each result sits inside the trace it's 
   <Card title="Concepts" icon="diagram-project" href="/concepts">
     Tables, signatures, operators and lineage.
   </Card>
-  <Card title="Load traces" icon="database" href="/cookbooks/sources">
+  <Card title="Load traces" icon="database" href="/guides/sources">
     Harbor jobs, Claude Code and Codex sessions, OpenTelemetry.
   </Card>
-  <Card title="Optimization" icon="sliders" href="/cookbooks/optimize">
+  <Card title="Operators & joins" icon="wand-magic-sparkles" href="/guides/operators">
+    Signatures, group constants, joins, folds, lineage and reruns.
+  </Card>
+  <Card title="Optimization" icon="sliders" href="/guides/optimize">
     Improve a step against your labels with GEPA.
   </Card>
   <Card title="Why did my runs fail?" icon="bug" href="/cookbooks/failure-modes">
     The full failure-modes recipe.
   </Card>
-  <Card title="Send results to Grafana" icon="chart-line" href="/cookbooks/export">
-    Results next to your traces, as they're produced.
+  <Card title="Sinks" icon="chart-line" href="/guides/sinks">
+    Export results to Grafana, Datadog, Langfuse, or custom sinks.
   </Card>
 </CardGroup>

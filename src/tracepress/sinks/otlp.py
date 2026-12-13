@@ -29,8 +29,7 @@ import urllib.parse
 from collections.abc import Iterable
 from typing import Any
 
-from ..operators import _plain
-from ..rows import Row
+from ..rows import Row, json_safe
 from ..schema import Schema
 from .base import Sink
 
@@ -41,12 +40,9 @@ SIGNALS = ("traces", "logs")
 
 
 def _version() -> str:
-    from importlib.metadata import PackageNotFoundError, version
+    from .. import __version__
 
-    try:
-        return version("tracepress")
-    except PackageNotFoundError:
-        return "unknown"
+    return __version__
 
 
 def _env_headers(raw: str | None) -> dict[str, str]:
@@ -158,7 +154,7 @@ class OTLPSink(Sink):
 
     def record(self, row: Row) -> dict[str, Any]:
         """What a row exports as: its ids and attributes, shared by its span and its log record."""
-        values = json.loads(json.dumps(_plain(row.values), default=str))
+        values = json_safe(row.values)
         trace_id, parent = self._ids(row)
         attrs: list[tuple[str, Any]] = [("gen_ai.evaluation.name", self._eval_name)]
         evaluation: list[tuple[str, Any]] = []

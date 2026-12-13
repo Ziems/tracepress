@@ -23,6 +23,7 @@ def test_trajectory_taxonomy_judges_every_mode_per_failed_trial(harbor_dir):
     assert {r.trial for r in rows} == {"alpha__2"}
     assert [r.failure_mode for r in rows] == list(pipes.TRAJECTORY_MODES)
     assert rows[0].reward == 0.0 and rows[0].model == "anthropic/claude-opus-5" and rows[0].n_steps == 3
+    assert tuple(level for level, _ in rows[0].key) == ("dataset", "task", "trial", "mode")
     matched = {r.failure_mode for r in rows if r.matched}
     assert matched == {"step_repetition", "weak_verification"}
 
@@ -94,6 +95,7 @@ def test_trajectory_labels_wide(harbor_dir):
     assert alpha["step_repetition"] and not alpha["context_loss"]
     assert alpha["step_repetition_rationale"] == "see step 2"
     assert alpha["execution"] and alpha["verification"] and not alpha["coherence"]
+    assert alpha["model"] == "anthropic/claude-opus-5" and alpha["reward"] == 1.0
     assert not any(wide[2][c] for c in pipes.TRAJECTORY_CLASSES)
 
 
@@ -143,13 +145,6 @@ def test_step_taxonomy_snaps_unknown_subcategory_and_filters_failed(harbor_dir):
     assert {r.trial for r in rows} == {"alpha__2"}
     assert len(rows) == 2
     assert {r.error_subcategory for r in rows} == {pipes.OTHER}
-
-
-def test_clip_keeps_head_and_tail():
-    text = "HEAD" + "x" * 1000 + "TAIL"
-    clipped = pipes.clip(text, 90)
-    assert clipped.startswith("HEAD") and clipped.endswith("TAIL") and "omitted" in clipped
-    assert pipes.clip("short", 90) == "short"
 
 
 def test_pipelines_build_inside_an_event_loop_and_over_replay(harbor_dir):

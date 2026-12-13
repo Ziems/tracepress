@@ -141,14 +141,15 @@ For one-off analysis of finished runs, use the `tracepress-analyze-traces` skill
 
    # in any other process
    async for e in tp.connect("localhost:7700").listen("doom_loops"):
-       if e.row is not None and e.row.doom_loop:
+       if not isinstance(e, tp.Closed) and e.row.doom_loop:
            stop_session(e.row.trace)
    ```
 
    - A pipeline registered after traces arrived catches up on the stream so far; registering the
      same name again replaces it. `client.pipelines()` shows each one's status and row count.
    - `listen(name, from_start=True)` sends the rows produced so far first, then new ones.
-     Events are `added`, `updated` (a newer version of a row) or `closed`; `e.row` is a normal row.
+     Events are `tp.RowAdded`, `tp.RowUpdated` (a newer version of a row) or `tp.Closed`, matching
+     `table.events()`.
    - `client.push(rows, table="steps")` sends rows directly, plus `tp.Closed(prefix)` to finish a
      group. Tables must be declared first: `client.stream(...)` does it, or `client.declare(schemas)`.
    - The server's own `--lm` (and its environment and `.env`) is the default LM for registered
@@ -157,7 +158,7 @@ For one-off analysis of finished runs, use the `tracepress-analyze-traces` skill
      than writing a listener: `client.register(name=..., pipeline=..., sinks=[tp.sinks.otlp(endpoint,
      score="col", label="col", explanation="col")])`. The server sends the requests, so the endpoint
      is as the server sees it. Results join the agent's own trace when rows are keyed by OTel trace
-     id. `table.to(sink)` does the same without a server. Docs: `docs/cookbooks/export.mdx`.
+     id. `table.to(sink)` does the same without a server. Docs: `docs/guides/sinks.mdx`.
 
 ## Pitfalls
 

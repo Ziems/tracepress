@@ -1,0 +1,155 @@
+---
+title: Sinks
+description: "Export pipeline results to OpenTelemetry backends (Grafana, Datadog, Langfuse, Phoenix) or write your own sink."
+---
+
+Sources put traces into a pipeline; **sinks** take results out to another system—an observability
+backend, a database, a Slack channel, or a webhook.
+
+Send any table to one or more sinks with `.to(...)` (or `await .ato(...)` inside an event loop):
+
+```python
+import tracepress as tp
+
+tp.configure(lm="openrouter:openai/gpt-6-luna")
+src = tp.read.otel("traces.jsonl")
+
+verdicts = src.steps.group_by("trace").lm_reduce(
+    "step -> verdict, why, score: float",
+    instructions="Did this agent run succeed? `verdict` is success, partial or failure; "
+                 "`score` is 0 to 1; `why` is one sentence.",
+)
+
+verdicts.to(tp.sinks.otlp("http://localhost:4318", score="score", label="verdict", explanation="why"))
+```
+
+## Multi-output runs with `tp.to`
+
+Like `tp.collect`, `tp.to({table: sinks, ...})` runs several outputs in one pass so shared
+upstream LM calls only run once:
+
+```python
+tp.to({
+    verdicts: tp.sinks.otlp(name="verdict", score="score", label="verdict", explanation="why"),
+    stuck: tp.sinks.otlp(name="stuck", score="stuck", explanation="concern", updates=True),
+})
+```
+
+## OpenTelemetry sink (`tp.sinks.otlp`)
+
+`tp.sinks.otlp()` sends each row over OTLP/HTTP JSON following the OpenTelemetry GenAI evaluation
+conventions:
+
+- **A span** named `evaluate <name>` with `gen_ai.evaluation.name`,
+  `gen_ai.evaluation.score.value`, `gen_ai.evaluation.score.label`, and
+  `gen_ai.evaluation.explanation` (from the `score=`, `label=`, and `explanation=` columns you
+  name). Every other column rides along as `tracepress.<column>`, and key levels as
+  `tracepress.key.<level>`.
+- **A log record** with the same attributes and the full row as JSON, linked to the span.
+- **Trace correlation:** rows from OpenTelemetry sources join the agent's own trace (under the
+  step's `span_id` when present). Rows from Harbor, ATIF, Claude Code, or Codex get one stable
+  trace id per trial, trajectory, or session.
+- **Live updates:** by default only final rows are sent. Pass `updates=True` to also stream
+  provisional rows (e.g. `lm_fold(..., emit="update")`) as log records while a run is still in
+  progress—each row's span still waits for its final version.
+
+### Endpoints and auth
+
+The endpoint defaults to `$OTEL_EXPORTER_OTLP_ENDPOINT`, then `http://localhost:4318`. Extra
+headers merge over `$OTEL_EXPORTER_OTLP_HEADERS`:
+
+```python
+import os
+import tracepress as tp
+
+# Local collector / Grafana Alloy / Phoenix
+tp.sinks.otlp("http://localhost:4318")
+
+# Grafana Cloud (OTLP endpoint and instance-id:token from your stack's OpenTelemetry page)
+tp.sinks.otlp(
+    "https://otlp-gateway-prod-us-east-0.grafana.net/otlp",
+    headers={"Authorization": "Basic <base64 of instance-id:token>"},
+)
+
+# Datadog (OTLP ingest for your DD_SITE)
+tp.sinks.otlp(
+    "https://otlp.datadoghq.com",
+    headers={"dd-api-key": os.environ["DD_API_KEY"]},
+)
+
+# Langfuse (public/secret key as Basic auth; traces only)
+tp.sinks.otlp(
+    "https://cloud.langfuse.com/api/public/otel",
+    headers={"Authorization": "Basic <base64 of pk:sk>"},
+    signals=("traces",),
+)
+```
+
+Transient errors (408, 429, 5xx, network timeouts) are retried with exponential backoff.
+`table.to(...)` raises `tp.sinks.SinkError` at the end if any writes still failed, after other
+sinks have received every row.
+
+## Running sinks on `tracepress serve`
+
+Attach sinks when registering a pipeline so the server writes results continuously:
+
+```python
+client = tp.connect("localhost:7700")
+client.stream(tp.watch.otlp())
+
+live = client.source
+stuck = live.steps.group_by("trace").lm_fold("progress, step -> progress, stuck: bool, concern")
+client.register(
+    name="stuck-monitor",
+    pipeline=stuck,
+    sinks=[tp.sinks.otlp("http://alloy:4318", score="stuck", explanation="concern")],
+)
+
+client.pipelines()  # reports per-sink rows written and errors
+```
+
+The server executes the writes, so the endpoint is as the server sees it. The evaluation name
+defaults to the registered pipeline's name (`"stuck-monitor"`).
+
+## Write your own sink
+
+Subclass `tp.Sink` and implement `async write(self, rows)`:
+
+```python
+import tracepress as tp
+
+
+class Slack(tp.Sink):
+    batch_size = 1  # fire alerts immediately instead of waiting for 100 rows
+
+    async def write(self, rows):
+        for row in rows:
+            if row.stuck:
+                await post_to_slack(f"{row.trace}: {row.concern}")
+
+
+monitor.to(Slack())
+```
+
+- `SinkWriter` handles deduping, batching (`batch_size`, default `100`, plus a 1-second timer),
+  pruning seen keys on `Closed`, and isolating failures between sinks.
+- `open(schema, pipeline)`, `closed(prefix)`, and `close()` are optional lifecycle hooks. Validate
+  required columns with `schema.require(...)` in `open()` so misconfiguration fails fast.
+- Set `finals_only = False` to receive provisional rows from `emit="update"` and upsert them by
+  `row.key`.
+- If the sink will be sent to `tracepress serve`, create network sessions/DB pools in `open()` and
+  clear live handles in `__getstate__()` so the sink stays picklable.
+
+Need a built-in sink for another backend? The `tracepress-add-sink` skill walks a coding agent
+through adding one.
+
+## Next steps
+
+<CardGroup cols={2}>
+  <Card title="Grafana dashboard cookbook" icon="chart-line" href="/cookbooks/grafana">
+    Spin up Grafana, Tempo & Loki with Docker Compose and build panels.
+  </Card>
+  <Card title="Live pipelines" icon="radio" href="/guides/live">
+    Stream traces in and keep pipelines running on a server.
+  </Card>
+</CardGroup>

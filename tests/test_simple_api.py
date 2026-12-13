@@ -9,9 +9,9 @@ from fakes import FuncLM
 
 import tracepress as tp
 from tracepress import signatures as sigs
-from tracepress.adapters.base import Adapter
 from tracepress.rows import Closed, Row, RowAdded
 from tracepress.schema import Schema
+from tracepress.sources.base import Source
 
 
 def echo(**outputs):
@@ -136,7 +136,7 @@ def test_group_by_nothing_reduces_the_whole_table(harbor_dir):
 # --- Join on a stream: rows that arrive before their match wait for it --------------------
 
 
-class Slow(Adapter):
+class Slow(Source):
     """Steps arrive at once; their trials arrive later, one with no trial row at all."""
 
     levels = ("trial", "step")
@@ -178,7 +178,7 @@ def test_join_waits_for_late_matches():
     assert [(r.trial, r.n, r.r) for r in counts] == [("t1", 2, 1.0), ("t2", 2, 0.0), ("t3", 2, None)]
 
 
-class LiveSteps(Adapter):
+class LiveSteps(Source):
     """One trial's steps, arriving over time on a live stream, then its close."""
 
     levels = ("trial", "step")
@@ -256,7 +256,7 @@ def test_join_on_a_column(harbor_dir):
     assert len(rows) == 4 and {r.runs for r in rows} == {4}  # every fixture run uses the same model
 
 
-class Kinds(Adapter):
+class Kinds(Source):
     """Steps with a `kind` column, and a lookup table of kinds that arrives late."""
 
     levels = ("trial", "step")
@@ -354,3 +354,73 @@ def test_untyped_inputs_take_their_column_type(harbor_dir, caplog):
     # An explicit type is kept.
     sig = sigs.with_column_types("reward: str -> note", sigs.parse("reward: str -> note"), types)
     assert sig.input_fields["reward"].annotation is str
+
+
+def test_from_rows_and_from_pandas_infer_column_types():
+    import pandas as pd
+
+    t = tp.from_rows(
+        [
+            Row((("trial", "t1"),), {"reward": 1.0, "ok": True, "note": "good", "mixed": 1}),
+            Row((("trial", "t2"),), {"reward": 0, "ok": False, "note": None, "mixed": "x"}),
+        ]
+    )
+    assert t.schema.columns == {"reward": float, "ok": bool, "note": str, "mixed": Any}
+
+    df = pd.DataFrame({"trial": ["t1", "t2"], "reward": [1.0, 0.0], "ok": [True, False], "note": ["a", "b"]})
+    t_df = tp.from_pandas(df, levels=["trial"])
+    assert t_df.schema.columns == {"reward": float, "ok": bool, "note": str}
+
+
+def test_reduce_preserves_signature_descriptions_and_fold_exposes_default_instructions(harbor_dir):
+    import dspy
+
+    class TrialSummary(dspy.Signature):
+        """Summarize one trial."""
+
+        reward: float = dspy.InputField(desc="verifier score")
+        message: str = dspy.InputField()
+        summary: str = dspy.OutputField()
+
+    from tracepress.operators import LMReduceOp
+
+    src = tp.read.harbor(harbor_dir)
+    per_trial = src.steps.join(src.trials, on="trial").group_by("trial").lm_reduce(TrialSummary, lm=echo(summary="ok"))
+    op = per_trial._node.make()
+    assert isinstance(op, LMReduceOp)
+    assert op.reducer.signature.input_fields["reward"].json_schema_extra["desc"] == "verifier score"
+    assert op._merger is None and op._runner is None  # built lazily
+
+    fold = src.steps.group_by("trial").lm_fold("progress, step -> progress", lm=echo(progress="p"))
+    assert fold.instructions and "progress" in fold.instructions
+
+
+def test_reduce_chunk_chars_reads_config_at_run_time(harbor_dir, monkeypatch):
+    from tracepress.operators import LMReduceOp
+
+    src = tp.read.harbor(harbor_dir)
+    table = src.steps.group_by("trial").lm_reduce("message -> summary", lm=echo(summary="ok"))
+    monkeypatch.setattr(tp.configure(), "reduce_chunk_chars", 42)
+    op = table._node.make()
+    assert isinstance(op, LMReduceOp)
+    assert op.chunk_chars == 42
+
+
+def test_join_evicts_right_state_after_level_close():
+    from tracepress.operators import JoinOp
+
+    async def go():
+        op = JoinOp(depth=1)
+        await op.on_row(Row((("trial", "t1"), ("step", 1)), {"msg": "hi"}), False)
+        right_q: asyncio.Queue = asyncio.Queue()
+        right_q.put_nowait(RowAdded(Row((("trial", "t1"),), {"reward": 1.0})))
+        right_q.put_nowait(Closed((("trial", "t1"),)))
+        from tracepress.operators import END
+
+        right_q.put_nowait(END)
+        await op.consume_right(right_q)
+        assert (("trial", "t1"),) in op.right
+        await op.on_close((("trial", "t1"),))
+        assert op.right == {} and op.right_closed == set()
+
+    asyncio.run(go())

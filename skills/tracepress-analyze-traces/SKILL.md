@@ -237,7 +237,7 @@ For live or streamed traces, use the `tracepress-stream-traces` skill instead.
 
    To put results in Grafana, Langfuse or another OpenTelemetry backend, use a sink rather than
    writing an export loop: `table.to(tp.sinks.otlp(endpoint, label="col", explanation="col"))`.
-   Rows from OTel traces join the agent's own trace. See `docs/cookbooks/export.mdx`.
+   Rows from OTel traces join the agent's own trace. See `docs/guides/sinks.mdx`.
 
 6. **Dig into the results.** Every row keeps its full key, so you can trace any summary back to its
    steps.

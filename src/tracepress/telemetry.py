@@ -75,14 +75,14 @@ OPS = {
     "edit",
 }  # edit: the node `Table.rerun` inserts
 SOURCES = {
-    "HarborAdapter": "harbor",
-    "ATIFAdapter": "atif",
-    "RowsAdapter": "rows",
-    "ReplayAdapter": "replay",
-    "ClaudeCodeAdapter": "claude_code",
-    "CodexAdapter": "codex",
-    "OTelAdapter": "otel",
-    "OTLPReceiver": "otlp",
+    "HarborSource": "harbor",
+    "ATIFSource": "atif",
+    "RowsSource": "rows",
+    "ReplaySource": "replay",
+    "ClaudeCodeSource": "claude_code",
+    "CodexSource": "codex",
+    "OTelSource": "otel",
+    "OTLPSource": "otlp",
     "ServerSource": "server",
 }
 PUBLIC_ERROR_MODULES = ("builtins", "asyncio", "concurrent", "tracepress", "dspy", "litellm", "pydantic", "json")
@@ -192,10 +192,10 @@ def _walk(nodes: list[Node]) -> list[Node]:
 
 
 def _source_kinds(op: Any) -> list[str]:
-    kinds, adapter = [], getattr(op, "adapter", None)
-    while adapter is not None:
-        kinds.append(SOURCES.get(type(adapter).__name__, "custom"))
-        adapter = getattr(adapter, "source", None) if type(adapter).__name__ == "ReplayAdapter" else None
+    kinds, source = [], getattr(op, "source", None)
+    while source is not None:
+        kinds.append(SOURCES.get(type(source).__name__, "custom"))
+        source = getattr(source, "source", None) if type(source).__name__ == "ReplaySource" else None
     return kinds
 
 

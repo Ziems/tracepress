@@ -25,7 +25,7 @@ def parse(sig: SigLike, instructions: str | None = None) -> type[dspy.Signature]
 def with_column_types(sig: SigLike, parsed: type[dspy.Signature], types: dict[str, Any]) -> type[dspy.Signature]:
     """Give inputs left untyped in a string signature their column's type.
 
-    `"reward -> note"` on a table where `reward` is a float becomes `reward: float`, so DSPy
+    `"reward -> note"` on a table where `reward` is a float becomes `reward: float | None`, so DSPy
     doesn't warn that a float isn't the str it defaults to. Explicit types are kept.
     """
     if not isinstance(sig, str):
@@ -33,7 +33,7 @@ def with_column_types(sig: SigLike, parsed: type[dspy.Signature], types: dict[st
     lhs = sig.split("->", 1)[0]
     for name in inputs(parsed):
         type_ = types.get(name)
-        if type_ in (None, str, Any) or re.search(rf"\b{re.escape(name)}\s*:", lhs):
+        if type_ in (None, str, Any, object) or re.search(rf"\b{re.escape(name)}\s*:", lhs):
             continue
         parsed = parsed.with_updated_fields(name, type_=type_ | None)
     return parsed
@@ -76,23 +76,28 @@ def _is_default_instructions(sig: type[dspy.Signature]) -> bool:
     return sig.instructions.startswith("Given the fields")
 
 
+def _copy_inputs(sig: type[dspy.Signature], names: Iterable[str]) -> dict[str, tuple[Any, Any]]:
+    return {name: (sig.input_fields[name].annotation, sig.input_fields[name]) for name in names}
+
+
 def reduce_signature(
-    sig: type[dspy.Signature], key_inputs: dict[str, Any], child_columns: list[str], children_name: str
+    sig: type[dspy.Signature], key_names: Iterable[str], child_columns: list[str], children_name: str
 ) -> type[dspy.Signature]:
     """Rewrite a reduce signature so children arrive as one list of aligned records.
 
     `"task, summary, succeeded -> notes"` grouped by task becomes
     `"task, trials: list[dict] -> notes"`, where each dict holds one trial's summary and
     succeeded. Keeping each child's fields together lets the model tell which summary
-    goes with which outcome. `key_inputs` maps each group-key input to its type.
+    goes with which outcome.
     """
-    fields = {name: (type_, dspy.InputField()) for name, type_ in key_inputs.items()}
+    key_list = list(key_names)
+    fields: dict[str, tuple[Any, Any]] = _copy_inputs(sig, key_list)
     desc = f"one record per {children_name.rstrip('s')}, with fields: {', '.join(child_columns)}"
     fields[children_name] = (list[dict], dspy.InputField(desc=desc))
     for name, f in sig.output_fields.items():
         fields[name] = (f.annotation, f)
     if _is_default_instructions(sig):
-        given = ", ".join(f"`{n}`" for n in [*key_inputs, children_name])
+        given = ", ".join(f"`{n}`" for n in [*key_list, children_name])
         produced = ", ".join(f"`{n}`" for n in sig.output_fields)
         instructions = f"Given {given}, produce {produced}, considering all of the {children_name} together."
     else:
@@ -101,10 +106,10 @@ def reduce_signature(
 
 
 def running_reduce_signature(
-    reduce_sig: type[dspy.Signature], key_inputs: dict[str, Any], children_name: str
+    reduce_sig: type[dspy.Signature], key_names: Iterable[str], children_name: str
 ) -> type[dspy.Signature]:
     """Updates a provisional reduce result with newly arrived children (for emit="update")."""
-    fields = {name: (type_, dspy.InputField()) for name, type_ in key_inputs.items()}
+    fields = _copy_inputs(reduce_sig, key_names)
     fields["current"] = (dict | None, dspy.InputField(desc="the result so far; null if nothing has arrived yet"))
     fields[f"new_{children_name}"] = (
         list[dict],
@@ -124,6 +129,8 @@ class FoldSpec:
     """A parsed fold signature. State fields appear on both sides of the arrow."""
 
     inputs: list[str]  # in the order written, state fields included
+    input_fields: dict[str, Any]  # name -> dspy FieldInfo
+    raw_lhs: str  # raw LHS text, to detect explicit annotations
     outputs: dict[str, Any]  # name -> type
     output_fields: dict[str, Any]  # name -> dspy FieldInfo
     state: list[str]
@@ -137,8 +144,9 @@ def parse_fold(sig: str, instructions: str | None = None) -> FoldSpec:
     if not isinstance(sig, str) or "->" not in sig:
         raise TypeError('lm_fold takes a string signature such as "progress, step -> progress, stuck: bool"')
     lhs, rhs = (side.strip() for side in sig.split("->", 1))
-    ins = list(dspy.Signature(f"{lhs} -> fold_output__").input_fields)
+    ins_sig = dspy.Signature(f"{lhs} -> fold_output__")
     outs_sig = dspy.Signature(f"fold_input__ -> {rhs}")
+    ins = list(ins_sig.input_fields)
     state = [name for name in outs_sig.output_fields if name in ins]
     if not state:
         raise ValueError(
@@ -146,6 +154,8 @@ def parse_fold(sig: str, instructions: str | None = None) -> FoldSpec:
         )
     return FoldSpec(
         inputs=ins,
+        input_fields=dict(ins_sig.input_fields),
+        raw_lhs=lhs,
         outputs={n: f.annotation for n, f in outs_sig.output_fields.items()},
         output_fields=dict(outs_sig.output_fields),
         state=state,
@@ -156,15 +166,28 @@ def parse_fold(sig: str, instructions: str | None = None) -> FoldSpec:
 def fold_signature(
     spec: FoldSpec, key_inputs: dict[str, Any], child_inputs: dict[str, Any], child_name: str
 ) -> type[dspy.Signature]:
-    fields = {}
+    fields: dict[str, tuple[Any, Any]] = {}
     for name in spec.inputs:
+        explicit = bool(re.search(rf"\b{re.escape(name)}\s*:", spec.raw_lhs))
         if name in spec.state:
             desc = f"`{name}` before this {child_name}; the initial value if this is the first"
             fields[spec.previous(name)] = (spec.outputs[name], dspy.InputField(desc=desc))
         elif name in key_inputs:
-            fields[name] = (key_inputs[name], dspy.InputField())
+            inferred = key_inputs[name]
+            type_ = (
+                spec.input_fields[name].annotation
+                if explicit
+                else (inferred | None if inferred not in (str, Any, object) else str)
+            )
+            fields[name] = (type_, dspy.InputField())
         else:
-            fields[name] = (child_inputs[name], dspy.InputField(desc=f"from the newest {child_name}"))
+            inferred = child_inputs[name]
+            type_ = (
+                spec.input_fields[name].annotation
+                if explicit
+                else (inferred | None if inferred not in (str, Any, object, dict) else inferred)
+            )
+            fields[name] = (type_, dspy.InputField(desc=f"from the newest {child_name}"))
     for name, f in spec.output_fields.items():
         fields[name] = (spec.outputs[name], f)
     if spec.instructions:
@@ -185,10 +208,10 @@ def default_value(type_: Any) -> Any:
 
 
 def merge_signature(
-    reduce_sig: type[dspy.Signature], key_inputs: dict[str, Any], children_name: str
+    reduce_sig: type[dspy.Signature], key_names: Iterable[str], children_name: str
 ) -> type[dspy.Signature]:
     """Combines partial reduce outputs, each computed over a subset of the children."""
-    fields = {name: (type_, dspy.InputField()) for name, type_ in key_inputs.items()}
+    fields = _copy_inputs(reduce_sig, key_names)
     fields["partials"] = (
         list[dict],
         dspy.InputField(desc=f"partial results, each computed over a different subset of the {children_name}"),

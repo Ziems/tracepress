@@ -108,6 +108,24 @@ def test_writer_batches_by_count_and_writes_before_closes():
     assert sink.closes == [(("task", "t"),)]
 
 
+def test_writer_prunes_seen_on_close_and_honors_sink_batch_size():
+    class Immediate(Recording):
+        batch_size = 1
+
+    sink = Immediate()
+
+    async def go():
+        async with SinkWriter([sink], TRIALS, every=60) as w:
+            await w.send(RowAdded(trial_row("t", "a", 1)))
+            await w.send(RowAdded(trial_row("t", "a", 2)))
+            assert [len(b) for b in sink.batches] == [1, 1]  # flushed immediately via sink.batch_size
+            assert len(w.states[0].seen) == 2
+            await w.send(Closed((("task", "t"), ("trial", "a"))))
+            assert w.states[0].seen == {}
+
+    asyncio.run(go())
+
+
 def test_writer_flushes_on_a_timer():
     sink = Recording()
 

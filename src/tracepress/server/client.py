@@ -9,26 +9,24 @@ from __future__ import annotations
 import asyncio
 import json
 import os
-import pickle
 import threading
 import urllib.error
 import urllib.parse
 import urllib.request
 from collections.abc import AsyncIterator, Iterable
-from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from ..adapters.base import Adapter
-from ..rows import Closed, Event, Key, Row, RowAdded, RowUpdated
+from ..rows import Event, Row, RowAdded
 from ..schema import Schema
-from .protocol import decode, encode
+from ..sources.base import Source
+from .protocol import decode, decode_schema, encode, encode_schema
 
 if TYPE_CHECKING:
     from ..plan import Table
     from ..sinks.base import Sink
 
 
-class RemoteSource(Adapter):
+class RemoteSource(Source):
     """The server's stream, for building pipelines to register: `live = client.source`.
 
     It has the server's tables but no rows here; a pipeline built on it runs on the server.
@@ -48,20 +46,11 @@ class RemoteSource(Adapter):
         yield  # pragma: no cover
 
 
-@dataclass(frozen=True)
-class ServerEvent:
-    """One event from a registered pipeline: a new or updated row, or a closed group."""
-
-    kind: str  # "added", "updated" or "closed"
-    row: Row | None = None
-    prefix: Key | None = None
-
-
 class Streaming:
     """A source being streamed to the server in the background. `wait()` or `stop()` it."""
 
-    def __init__(self, client: Client, adapter: Adapter, tables: list[str], batch: int, every: float):
-        self.client, self.adapter, self.tables = client, adapter, tables
+    def __init__(self, client: Client, source: Source, tables: list[str], batch: int, every: float):
+        self.client, self.source, self.tables = client, source, tables
         self.batch, self.every = batch, every
         self.sent = 0
         self.error: BaseException | None = None
@@ -76,35 +65,43 @@ class Streaming:
             self.error = e
 
     async def _pump(self) -> None:
-        loop = asyncio.get_running_loop()
+        import aiohttp
+
         pending: list[dict] = []
+        url = self.client.base + "/push"
+        headers = {"Content-Type": "application/json", **self.client._headers()}
+        timeout = aiohttp.ClientTimeout(total=self.client.timeout)
+        async with aiohttp.ClientSession(headers=headers, timeout=timeout) as session:
 
-        async def flush() -> None:
-            nonlocal pending
-            if pending:
-                batch, pending = pending, []
-                await loop.run_in_executor(None, self.client._push_encoded, batch)
-                self.sent += len(batch)
+            async def flush() -> None:
+                nonlocal pending
+                if pending:
+                    batch, pending = pending, []
+                    body = json.dumps({"events": batch}, default=str).encode()
+                    async with session.post(url, data=body) as resp:
+                        if resp.status >= 400:
+                            raise RuntimeError(f"server said {resp.status}: {await resp.text()}")
+                    self.sent += len(batch)
 
-        async def read(table: str) -> None:
-            async for event in self.adapter.events(table):
-                if self._stop.is_set():
-                    return
-                pending.append(encode(event, table))
-                if len(pending) >= self.batch:
+            async def read(table: str) -> None:
+                async for event in self.source.events(table):
+                    if self._stop.is_set():
+                        return
+                    pending.append(encode(event, table))
+                    if len(pending) >= self.batch:
+                        await flush()
+
+            async def tick() -> None:
+                while True:
+                    await asyncio.sleep(self.every)
                     await flush()
 
-        async def tick() -> None:
-            while True:
-                await asyncio.sleep(self.every)
+            ticker = asyncio.ensure_future(tick())
+            try:
+                await asyncio.gather(*(read(t) for t in self.tables))
+            finally:
+                ticker.cancel()
                 await flush()
-
-        ticker = asyncio.ensure_future(tick())
-        try:
-            await asyncio.gather(*(read(t) for t in self.tables))
-        finally:
-            ticker.cancel()
-            await flush()
 
     def wait(self, timeout: float | None = None) -> int:
         """Block until a bounded source has been streamed in full; returns the events sent.
@@ -150,28 +147,30 @@ class Client:
 
     def declare(self, schemas: dict[str, Schema]) -> None:
         """Tell the server which tables the stream has (`stream()` does this for you)."""
-        self._request("POST", "/tables", pickle.dumps(schemas), "application/octet-stream")
+        body = json.dumps({name: encode_schema(s) for name, s in schemas.items()}).encode()
+        self._request("POST", "/tables", body)
 
     @property
     def source(self) -> RemoteSource:
         """The server's stream, to build pipelines on: `live = client.source; live.steps.lm_map(...)`."""
-        schemas = pickle.loads(self._request("GET", "/tables"))
+        raw = json.loads(self._request("GET", "/tables"))
+        schemas = {name: decode_schema(s) for name, s in raw.items()}
         if not schemas:
             raise RuntimeError("the server's stream has no tables yet; stream or declare some first")
         return RemoteSource(schemas)
 
     def stream(
-        self, adapter: Adapter, tables: Iterable[str] | None = None, batch: int = 200, every: float = 0.2
+        self, source: Source, tables: Iterable[str] | None = None, batch: int = 200, every: float = 0.2
     ) -> Streaming:
-        """Stream an adapter's events to the server in the background, e.g. `tp.watch.otlp()`.
+        """Stream a source's events to the server in the background, e.g. `tp.watch.otlp()`.
 
         Returns at once. For a bounded source (a stored job, `tp.replay(...)`), `.wait()` blocks
         until it has all been sent; `.stop()` stops early.
         """
-        schemas = adapter.tables()
+        schemas = source.tables()
         names = list(tables) if tables is not None else list(schemas)
         self.declare({t: schemas[t] for t in names})
-        return Streaming(self, adapter, names, batch, every)
+        return Streaming(self, source, names, batch, every)
 
     def push(self, items: Iterable[Row | Event], table: str) -> int:
         """Send rows (or events such as `tp.Closed(prefix)`) into one of the stream's tables."""
@@ -212,9 +211,10 @@ class Client:
         """Registered pipelines: name, status (running, finished, failed or stopped), rows so far and sink stats."""
         return json.loads(self._request("GET", "/pipelines"))
 
-    async def listen(self, name: str, from_start: bool = False) -> AsyncIterator[ServerEvent]:
+    async def listen(self, name: str, from_start: bool = False) -> AsyncIterator[Event]:
         """Each new or updated row (and closed group) from a registered pipeline, as it happens.
 
+        Yields the same `RowAdded`, `RowUpdated` and `Closed` events as `table.events()`.
         `from_start=True` first sends the rows it has produced so far. The stream ends when the
         pipeline is unregistered or stops.
         """
@@ -228,11 +228,7 @@ class Client:
                 data = msg.json()
                 if data["kind"] == "error":
                     raise RuntimeError(f"pipeline {name!r} failed on the server: {data['error']}")
-                event = decode(data)
-                if isinstance(event, Closed):
-                    yield ServerEvent("closed", prefix=event.prefix)
-                else:
-                    yield ServerEvent("updated" if isinstance(event, RowUpdated) else "added", row=event.row)
+                yield decode(data)
 
 
 def connect(address: str = "localhost:7700", token: str | None = None) -> Client:

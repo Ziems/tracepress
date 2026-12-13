@@ -22,19 +22,19 @@ last_run: RunStats | None = None
 
 
 class SourceOp(Operator):
-    def __init__(self, adapter, table: str):
+    def __init__(self, source, table: str):
         super().__init__()
-        self.adapter, self.table = adapter, table
+        self.source, self.table = source, table
 
     async def produce(self) -> None:
-        async for event in self.adapter.events(self.table):
+        async for event in self.source.events(self.table):
             if self.lineage and isinstance(event, (RowAdded, RowUpdated)) and event.row._sources is None:
                 event = type(event)(replace(event.row, _sources=()))  # a source row: lineage starts here
             self.emit(event)
         self.emit(END)
 
 
-class CollectSink:
+class Collector:
     """Keeps the newest final version of each row."""
 
     def __init__(self) -> None:
@@ -53,7 +53,7 @@ class CollectSink:
         return sorted(self.rows.values(), key=lambda r: sort_key(r.key))
 
 
-class QueueSink:
+class EventQueue:
     """Passes every event through, for `Table.events()`."""
 
     def __init__(self) -> None:
@@ -90,7 +90,7 @@ async def run_async(
         ops[id(node)] = op
         if node.parent is None:
             assert isinstance(op, SourceOp)
-            op.live = not op.adapter.bounded
+            op.live = not op.source.bounded
             coros.append(op.produce())
         else:
             queue: asyncio.Queue = asyncio.Queue()
@@ -107,7 +107,7 @@ async def run_async(
             op.live = live
         return op, op.live
 
-    sinks = sinks or [CollectSink() for _ in nodes]
+    sinks = sinks or [Collector() for _ in nodes]
     for node, sink in zip(nodes, sinks):
         queue: asyncio.Queue = asyncio.Queue()
         build(node)[0].outputs.append(queue)
@@ -143,7 +143,7 @@ async def run_async(
 
 
 async def stream_events(node: Node, max_concurrency: int | None = None) -> AsyncIterator[Event]:
-    sink = QueueSink()
+    sink = EventQueue()
     run = asyncio.ensure_future(run_async([node], max_concurrency, [sink]))
     run.add_done_callback(lambda _: sink.out.put_nowait(END))  # a failed run never sends its own
     try:
@@ -155,9 +155,15 @@ async def stream_events(node: Node, max_concurrency: int | None = None) -> Async
         await asyncio.gather(run, return_exceptions=True)
 
 
-def run(nodes: list[Node], max_concurrency: int | None = None, lineage: bool = False) -> list[list[Row]]:
+def run_sync(coro, name: str, async_hint: str):
+    """Run `coro` on a fresh event loop, or raise a helpful error if a loop is already running."""
     try:
         asyncio.get_running_loop()
     except RuntimeError:
-        return asyncio.run(run_async(nodes, max_concurrency, lineage=lineage))
-    raise RuntimeError("collect() can't run inside an event loop (e.g. Jupyter); use `await table.acollect()`")
+        return asyncio.run(coro)
+    coro.close()
+    raise RuntimeError(f"{name}() can't run inside an event loop (e.g. Jupyter); use `{async_hint}`")
+
+
+def run(nodes: list[Node], max_concurrency: int | None = None, lineage: bool = False) -> list[list[Row]]:
+    return run_sync(run_async(nodes, max_concurrency, lineage=lineage), "collect", "await table.acollect()")

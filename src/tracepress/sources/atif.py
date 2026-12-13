@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import glob
 import json
 from collections.abc import AsyncIterator, Iterable
 from pathlib import Path
@@ -11,26 +10,7 @@ from typing import Any
 
 from ..rows import Closed, Event, Key, Row, RowAdded
 from ..schema import Schema
-from .base import Adapter
-
-IMAGE_PLACEHOLDER = "[image omitted]"
-
-STEP_COLUMNS = {
-    "source": str,  # "user" | "agent" | "system"
-    "message": str,
-    "reasoning": str,
-    "tool_calls": list,  # [{id, name, arguments, result}]
-    "observation": str,  # results not matched to a tool call
-    "model_name": str,
-    "timestamp": str,
-    "metrics": dict,
-    "is_sidechain": bool,
-}
-
-# What `step` means as an LM input (`"step -> summary"`): the step's content, without bookkeeping.
-STEP_RECORD = ("source", "message", "reasoning", "tool_calls", "observation")
-
-TOOL_CALL_COLUMNS = {"name": str, "arguments": dict, "result": str, "timestamp": str}
+from .base import IMAGE_PLACEHOLDER, STEP_COLUMNS, STEP_RECORD, TOOL_CALL_COLUMNS, Source, find_files
 
 
 def clean_content(content: Any) -> Any:
@@ -107,7 +87,7 @@ async def load_jsonl(path: Path) -> list[dict]:
     return await asyncio.to_thread(read)
 
 
-class ATIFAdapter(Adapter):
+class ATIFSource(Source):
     """ATIF trajectories: one per .json file, or one per line of a .jsonl file.
 
     Levels: trajectory > step (> call).
@@ -165,18 +145,9 @@ class ATIFAdapter(Adapter):
             yield Closed(prefix)
 
 
-def read_atif(path: str | Path | Iterable[str | Path]) -> ATIFAdapter:
+def read_atif(path: str | Path | Iterable[str | Path]) -> ATIFSource:
     """A .json or .jsonl file, a directory (searched for both), a glob, or a list of paths."""
-    if isinstance(path, (str, Path)):
-        p = Path(path).expanduser()
-        if p.is_dir():
-            paths = [*p.rglob("*.json"), *p.rglob("*.jsonl")]
-        elif p.exists():
-            paths = [p]
-        else:
-            paths = [Path(x) for x in glob.glob(str(path), recursive=True)]
-    else:
-        paths = [Path(x) for x in path]
+    paths = find_files(path, ("*.json", "*.jsonl"))
     if not paths:
         raise FileNotFoundError(f"no ATIF files found at {path}")
-    return ATIFAdapter(paths)
+    return ATIFSource(paths)

@@ -6,17 +6,17 @@ trials can be compared across jobs with `group_by("task")`.
 
 from __future__ import annotations
 
+import asyncio
 import json
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
-from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 from ..rows import Closed, Event, Key, Row, RowAdded
 from ..schema import Schema
-from .atif import STEP_COLUMNS, STEP_RECORD, TOOL_CALL_COLUMNS, load_json, step_rows
-from .base import Adapter
+from .atif import clean_content, load_json, step_rows
+from .base import STEP_COLUMNS, STEP_RECORD, TOOL_CALL_COLUMNS, Source, duration_s
 
 TRIAL_COLUMNS = {
     "job_id": str,
@@ -61,13 +61,6 @@ def _reward(result: dict) -> float | None:
     return float(value) if value is not None else None
 
 
-def _seconds(start: str | None, end: str | None) -> float | None:
-    if not start or not end:
-        return None
-    parse = lambda s: datetime.fromisoformat(s.replace("Z", "+00:00"))
-    return (parse(end) - parse(start)).total_seconds()
-
-
 def _regraded_source(trial_dir: Path) -> str | None:
     """A regraded trial's result has no source; its lock.json keeps the original trial's."""
     try:
@@ -100,16 +93,18 @@ def trial_values(trial: Trial) -> dict[str, Any]:
         "cache_tokens": agent_result.get("n_cache_tokens"),
         "started_at": r.get("started_at"),
         "finished_at": r.get("finished_at"),
-        "duration_s": _seconds(r.get("started_at"), r.get("finished_at")),
+        "duration_s": duration_s(r.get("started_at"), r.get("finished_at")),
         "path": str(trial.path),
     }
 
 
-class HarborAdapter(Adapter):
+class HarborSource(Source):
     levels = ("dataset", "task", "trial", "step")
 
     def __init__(self, trials: list[Trial]):
         self.trial_dirs = trials
+        self._trajectories: dict[Path, dict | None] = {}
+        self._inflight: dict[tuple[asyncio.AbstractEventLoop, Path], asyncio.Task[dict]] = {}
 
     def tables(self) -> dict[str, Schema]:
         carried = {c: str for c in CARRIED}
@@ -120,6 +115,26 @@ class HarborAdapter(Adapter):
             "tool_calls": Schema((*self.levels, "call"), {**carried, **TOOL_CALL_COLUMNS}, per_trial),
             "tests": Schema((*self.levels[:3], "test"), {**carried, **TEST_COLUMNS}, per_trial),
         }
+
+    async def _trajectory(self, trial: Trial) -> dict | None:
+        """Read and cache a trial's `agent/trajectory.json` once, even across concurrent tables."""
+        path = trial.path / "agent" / "trajectory.json"
+        if path in self._trajectories:
+            return self._trajectories[path]
+        if not path.exists():
+            self._trajectories[path] = None
+            return None
+        key = (asyncio.get_running_loop(), path)
+        task = self._inflight.get(key)
+        if task is None:
+            task = asyncio.ensure_future(load_json(path))
+            self._inflight[key] = task
+        try:
+            data = await asyncio.shield(task)
+        finally:
+            self._inflight.pop(key, None)
+        self._trajectories[path] = data
+        return data
 
     async def events(self, table: str) -> AsyncIterator[Event]:
         # Batch: every trial is finished, so close each task and dataset as soon as
@@ -143,7 +158,8 @@ class HarborAdapter(Adapter):
         values = trial_values(trial)
         carried = {c: values[c] for c in CARRIED}
         if table == "trials":
-            yield RowAdded(Row(trial.key, {**values, "instruction": await _instruction(trial)}))
+            data = await self._trajectory(trial)
+            yield RowAdded(Row(trial.key, {**values, "instruction": _instruction(data)}))
         elif table == "tests":
             ctrf = trial.path / "verifier" / "ctrf.json"
             if ctrf.exists():
@@ -163,10 +179,10 @@ class HarborAdapter(Adapter):
                         )
                     )
         else:
-            path = trial.path / "agent" / "trajectory.json"
-            if not path.exists():
+            data = await self._trajectory(trial)
+            if data is None:
                 return  # the agent crashed before writing one; the trial row still exists
-            for step, calls in step_rows(await load_json(path), trial.key, carried):
+            for step, calls in step_rows(data, trial.key, carried):
                 if table == "steps":
                     yield RowAdded(step)
                 else:
@@ -175,15 +191,15 @@ class HarborAdapter(Adapter):
                     yield Closed(step.key)
 
 
-async def _instruction(trial: Trial) -> str | None:
-    path = trial.path / "agent" / "trajectory.json"
-    if not path.exists():
+def _instruction(data: dict | None) -> str | None:
+    if data is None:
         return None
-    steps = step_rows(await load_json(path), trial.key, {})
-    return next(
-        (step.values["message"] for step, _ in steps if step.values["source"] == "user" and step.values["message"]),
-        None,
-    )
+    for step in data.get("steps", []):
+        if step.get("source") == "user":
+            msg = clean_content(step.get("message"))
+            if msg:
+                return msg
+    return None
 
 
 def _is_trial_result(path: Path) -> dict | None:
@@ -194,7 +210,7 @@ def _is_trial_result(path: Path) -> dict | None:
     return data if isinstance(data, dict) and "trial_name" in data else None
 
 
-def read_harbor(path: str | Path, tasks: list[str] | None = None, limit: int | None = None) -> HarborAdapter:
+def read_harbor(path: str | Path, tasks: list[str] | None = None, limit: int | None = None) -> HarborSource:
     """A Harbor job directory, its `trials/` directory, or a directory of jobs.
 
     `tasks` keeps only those tasks (full `org/name` or just `name`); `limit` keeps the
@@ -220,4 +236,4 @@ def read_harbor(path: str | Path, tasks: list[str] | None = None, limit: int | N
         found = found[:limit]
     if not found:
         raise FileNotFoundError(f"no Harbor trials found under {root}")
-    return HarborAdapter(found)
+    return HarborSource(found)

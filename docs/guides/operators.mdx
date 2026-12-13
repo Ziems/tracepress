@@ -1,0 +1,140 @@
+---
+title: Operators, signatures & joins
+description: "How signatures bind to columns, how joins and group constants work, and how to drill down or rerun with edits."
+---
+
+Every operator on a `Table` is lazy and returns a new `Table`. Column names are validated at
+build time, so a typo in a signature fails before any LLM call.
+
+## Signatures
+
+LM operators (`lm_map`, `lm_filter`, `lm_extract`, `lm_reduce`, `lm_fold`) take either a
+one-line DSPy signature string or a `dspy.Signature` subclass:
+
+```python
+# One-line string: outputs default to str unless typed
+notes = src.steps.lm_map(
+    "step -> what_happened, is_mistake: bool, severity: Literal['low', 'med', 'high']",
+    instructions="Summarize this step in one sentence and flag mistakes.",
+)
+
+# Full dspy.Signature when you want field descriptions or Chain of Thought
+class StepJudge(dspy.Signature):
+    """Decide whether this agent step made real progress."""
+
+    step: dict = dspy.InputField(desc="the full agent step")
+    progress: bool = dspy.OutputField(desc="True if the step moved closer to the goal")
+    reason: str = dspy.OutputField(desc="one-sentence justification")
+
+judged = src.steps.lm_map(StepJudge, module=dspy.ChainOfThought)
+```
+
+- **Input types are inferred from the table schema.** Writing `"reward -> note"` on a table where
+  `reward` is `float` automatically types the input as `float | None` (explicit annotations in
+  the signature always win).
+- **Whole-row inputs:** naming an input after the table's deepest key level (such as `step` on
+  `src.steps`) passes the row's content columns (`source`, `message`, `reasoning`, `tool_calls`,
+  `observation`) as one dict, dropping empty and bookkeeping fields.
+
+## Reduces & group constants
+
+`group_by(*names)` accepts key levels (`"trial"`, `"task"`) or any column (`"model"`, `"agent"`).
+`group_by()` with no arguments reduces the whole table into a single row.
+
+Inside `lm_reduce`:
+- **Child columns** are grouped into one aligned list of records (so the model always sees which
+  `what_happened` goes with which `is_mistake`).
+- **Group keys and group constants**—columns the schema knows have one value per group, such as
+  `instruction` or `reward` joined from `src.trials` onto `src.steps`—reach the reduce **once as
+  scalars**, and are **automatically carried onto the output rows** for the next level up.
+- **`rows`** passes every column of each child record without listing them individually.
+- **Large groups** whose rendered prompt exceeds `reduce_chunk_chars` (default `120_000`) are
+  automatically split into chunks and tree-merged.
+
+```python
+per_trial = (
+    notes.join(src.trials, on="trial")
+    .group_by("trial")
+    .lm_reduce("instruction, reward, what_happened, is_mistake -> summary, failure_mode")
+)
+# `instruction`, `reward` and `model` are carried onto `per_trial` for `group_by("task")`
+```
+
+For cheap aggregations that don't need an LLM, use plain-Python `reduce(fn, columns={...})`.
+`columns` is required so downstream joins and reduces know the output columns and their grain.
+
+## Joins
+
+`left.join(right, on=..., how="left", columns=None, suffix=None)` is a many-to-one join that
+attaches matching columns from `right` onto each row of `left`:
+
+- **Level join (`on="trial"`):** `right`'s key levels must be a prefix of `left`'s, and `on` must
+  name `right`'s deepest level. Rows stream through as soon as their match arrives, and columns
+  `left` already holds at that grain (such as `model`) are skipped without clashing.
+- **Column join (`on="task_name"`):** matches on arbitrary columns; `right` must have at most one
+  row per value. Waits until `right` finishes, so use it for lookup tables.
+- **`how="inner"`** drops unmatched left rows (default `"left"` keeps them unchanged).
+- **`columns=[...]`** selects a subset of `right`'s columns; **`suffix="_right"`** resolves name
+  clashes when both tables have a column of the same name.
+
+## Folds
+
+`group_by(...).lm_fold(...)` processes each group's children sequentially in key order (groups
+still run concurrently):
+
+```python
+monitor = src.steps.group_by("trial").lm_fold(
+    "progress, step -> progress, stuck: bool, concern",
+    init={"progress": ""},
+    emit="update",
+)
+```
+
+- Any field on **both** sides of `->` is **state**. The LM sees its previous value as
+  `previous_<name>`.
+- `init` sets initial state (defaults to `""`, `[]`, `{}`, `0`, `0.0`, or `False` by type).
+- On live streams, `emit="update"` or `emit=tp.every(n)` emits provisional rows (`final=False`,
+  increasing `version`) as steps arrive; out-of-order steps automatically rewind from the earliest
+  affected position.
+
+## Error handling
+
+- LM operators default to `on_error="skip"`: a single failed row or group is logged, counted in
+  `tp.last_run().errors`, and skipped so the rest of the run completes.
+- Pass `on_error="raise"` to fail the whole run on the first error.
+- Fatal provider errors (`LMBillingError`, `LMAuthError`) always stop the run immediately
+  regardless of `on_error`.
+- Timeouts (`request_timeout=30s`, `reduce_timeout=120s`, `timeout_retries=2`) are enforced per
+  call without changing DSPy cache keys.
+
+## Lineage & what-if reruns
+
+Collect with `lineage=True` to walk from any aggregated row down to the exact rows behind it:
+
+```python
+tasks = per_task.collect(lineage=True)
+trials = tasks[0].inputs()         # the per-trial rows behind this task
+steps = trials[0].inputs()         # the steps behind that trial
+```
+
+Use `rerun(edit=...)` to test counterfactuals without recomputing unchanged work (unchanged LM
+calls hit DSPy's disk cache):
+
+```python
+# Pretend trial t1 had reward=1.0, or went the same way as trial t2
+edited = per_task.rerun(edit={("trial", "t1"): {"reward": 1.0}})
+swapped = per_task.rerun(edit={("trial", "t1"): ("trial", "t2")})
+rows = swapped.collect()
+print(tp.last_run())  # only reduces affected by t1 made new LM calls
+```
+
+## Next steps
+
+<CardGroup cols={2}>
+  <Card title="Choose a model" icon="microchip" href="/guides/models">
+    Configure gateways, local models, Jev, and caching.
+  </Card>
+  <Card title="Python SDK" icon="code" href="/reference/python">
+    Full list of Table and GroupedTable methods.
+  </Card>
+</CardGroup>

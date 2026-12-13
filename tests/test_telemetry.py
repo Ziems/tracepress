@@ -71,8 +71,8 @@ def test_nothing_private_is_sent(sent, monkeypatch):
     secret_table().collect()
     monkeypatch.setenv("PORTKEY_API_KEY", "pk-test")
     stats = RunStats()
-    stats.record(lm_config.make_lm(f"portkey:{SECRET}/gpt-5"), "lm_map", 1.0, 10, 5, ok=True, cached=False)
-    stats.record(lm_config.make_lm(f"openai/ft:gpt-4o-mini:{SECRET}::abc"), "lm_map", 1.0, 10, 5, ok=True, cached=False)
+    stats.record(tp.LM(f"portkey:{SECRET}/gpt-5"), "lm_map", 1.0, 10, 5, ok=True, cached=False)
+    stats.record(tp.LM(f"openai/ft:gpt-4o-mini:{SECRET}::abc"), "lm_map", 1.0, 10, 5, ok=True, cached=False)
     telemetry.report(stats, [])
     _wait()
     assert len(sent) == 3

@@ -1,13 +1,20 @@
 """TracePress: LLM-powered map/reduce over agent traces, for batch and streaming data."""
 
+from importlib.metadata import PackageNotFoundError, version
+
 from . import pipelines, read, sinks, watch
-from .adapters import Adapter, from_pandas, from_rows, replay
 from .lm import LM, configure
 from .plan import GroupedTable, Table, acollect, ato, collect, every, rows_to_pandas, to
 from .rows import Closed, Row, RowAdded, RowUpdated
 from .schema import Schema
 from .server import connect
 from .sinks import Sink
+from .sources import Source, from_pandas, from_rows, replay
+
+try:
+    __version__ = version("tracepress")
+except PackageNotFoundError:
+    __version__ = "unknown"
 
 
 def last_run():
@@ -22,7 +29,6 @@ def last_run():
 
 __all__ = [
     "LM",
-    "Adapter",
     "Closed",
     "GroupedTable",
     "Row",
@@ -30,7 +36,9 @@ __all__ = [
     "RowUpdated",
     "Schema",
     "Sink",
+    "Source",
     "Table",
+    "__version__",
     "acollect",
     "ato",
     "collect",

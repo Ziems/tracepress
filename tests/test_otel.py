@@ -6,7 +6,7 @@ import struct
 import pytest
 
 import tracepress as tp
-from tracepress.adapters.otlp import decode_traces_request
+from tracepress.sources.otlp import decode_traces_request
 
 T0 = 1_767_225_600_000_000_000  # 2026-01-01T00:00:00Z in ns
 SEC = 1_000_000_000
@@ -538,7 +538,7 @@ def pb_request(spans, service="my-agent"):
 def test_protobuf_decodes_like_json():
     spans = semconv_trace() + openinference_trace()
     decoded = decode_traces_request(pb_request(spans) + _ld(1, b""))  # plus an empty ResourceSpans
-    from tracepress.adapters.otel import spans_from_otlp
+    from tracepress.sources.otel import spans_from_otlp
 
     as_json = list(spans_from_otlp(request(spans)))
     assert list(spans_from_otlp(decoded)) == as_json
@@ -661,7 +661,7 @@ def test_receiver_can_start_after_the_port_was_taken():
 
 
 def test_receiver_forgets_closed_traces_after_idle_timeout():
-    from tracepress.adapters.otel import spans_from_otlp
+    from tracepress.sources.otel import spans_from_otlp
 
     async def run():
         live = tp.watch.otlp(port=0, settle=0.01, idle_timeout=0.2)

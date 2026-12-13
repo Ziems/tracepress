@@ -9,43 +9,27 @@ from datetime import datetime
 
 from ..rows import Closed, Event, Key, Row, RowAdded
 from ..schema import Schema
-from .base import Adapter
+from .base import Source, parse_iso_seconds
 
 # Columns tried, in order, for when a row "happened". A trial row is emitted when the
 # trial finishes, since that's when its reward is known.
 TIME_COLUMNS = ("timestamp", "finished_at", "started_at")
 
 
-def _seconds(value: object) -> float | None:
-    """A timestamp as epoch seconds: a number, a datetime or an ISO 8601 string."""
-    if isinstance(value, bool):
-        return None
-    if isinstance(value, (int, float)):
-        return float(value)
-    if isinstance(value, datetime):
-        return value.timestamp()
-    if isinstance(value, str):
-        try:
-            return datetime.fromisoformat(value.replace("Z", "+00:00")).timestamp()
-        except ValueError:
-            return None
-    return None
-
-
 def _time(row: Row, columns: tuple[str, ...]) -> float | None:
     for column in columns:
-        t = _seconds(row.values.get(column))
+        t = parse_iso_seconds(row.values.get(column))
         if t is not None:
             return t
     return None
 
 
-class ReplayAdapter(Adapter):
+class ReplaySource(Source):
     bounded = False
 
     def __init__(
         self,
-        source: Adapter,
+        source: Source,
         speed: float | None,
         seed: int,
         drop_closes: float,
@@ -151,7 +135,7 @@ class ReplayAdapter(Adapter):
 
 
 def replay(
-    source: Adapter,
+    source: Source,
     speed: float | None = None,
     seed: int = 0,
     drop_closes: float = 0.0,
@@ -159,7 +143,7 @@ def replay(
     duplicates: float = 0.0,
     time_columns: tuple[str, ...] = TIME_COLUMNS,
     start: float | str | datetime | None = None,
-) -> ReplayAdapter:
+) -> ReplaySource:
     """Replay a bounded source as a stream, in timestamp order.
 
     `speed=100` plays 100x faster than real time; `None` plays as fast as possible but
@@ -185,7 +169,7 @@ def replay(
             raise ValueError(f"{name} must be between 0 and 1")
     origin = None
     if start is not None:
-        origin = _seconds(start)
+        origin = parse_iso_seconds(start)
         if origin is None:
             raise ValueError(f"replay: can't read start={start!r} as a time")
-    return ReplayAdapter(source, speed, seed, drop_closes, shuffle_within, duplicates, tuple(time_columns), origin)
+    return ReplaySource(source, speed, seed, drop_closes, shuffle_within, duplicates, tuple(time_columns), origin)

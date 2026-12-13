@@ -12,7 +12,6 @@ from typing import TYPE_CHECKING, Any
 
 import dspy
 
-from . import lm as lm_config
 from . import operators as ops
 from . import runtime, telemetry
 from . import signatures as sigs
@@ -329,21 +328,18 @@ class Table:
         sink's evaluation name). Returns per-sink stats; raises `tp.sinks.SinkError` at the end if
         any write failed, after the other sinks have had every row.
         """
-        try:
-            asyncio.get_running_loop()
-        except RuntimeError:
-            return asyncio.run(self.ato(*sinks, max_concurrency=max_concurrency, name=name))
-        raise RuntimeError("to() can't run inside an event loop (e.g. Jupyter); use `await table.ato(...)`")
+        return runtime.run_sync(
+            self.ato(*sinks, max_concurrency=max_concurrency, name=name), "to", "await table.ato(...)"
+        )
 
     async def ato(self, *sinks, max_concurrency: int | None = None, name: str | None = None) -> list[dict[str, Any]]:
         from .sinks.base import SinkWriter
 
         if not sinks:
             raise ValueError("to(): pass at least one sink, e.g. tp.sinks.otlp()")
+        writer = SinkWriter(list(sinks), self.schema, name)
         telemetry.report_sinks(sinks, server=False)
-        async with SinkWriter(list(sinks), self.schema, name) as writer:
-            async for event in self.events(max_concurrency):
-                await writer.send(event)
+        await runtime.run_async([self._node], max_concurrency, [_Writing(writer)])
         writer.raise_errors()
         return writer.stats()
 
@@ -509,10 +505,11 @@ class GroupedTable:
         reduce either way. In batch mode `emit` changes nothing.
         """
         emit_every = _emit_every(emit)
-        parsed = sigs.parse(sig, instructions)
         child = self._table.schema
+        parsed = sigs.with_column_types(sig, sigs.parse(sig, instructions), child.columns or {})
         key_inputs = self._key_inputs(sigs.inputs(parsed))
-        constants = tuple(n for n in key_inputs if n in self._constants)
+        key_names = tuple(key_inputs)
+        constants = tuple(n for n in key_names if n in self._constants)
         child_inputs = [n for n in sigs.inputs(parsed) if n not in key_inputs]
         record = self._record(child_inputs)
         if sigs.ROWS in child_inputs:
@@ -526,19 +523,18 @@ class GroupedTable:
         children_name = f"{child_level}s"
         if children_name in sigs.inputs(parsed) or children_name in sigs.outputs(parsed):
             children_name = "items"
-        hier, extra = self._hier, self._extra
-        chunk = chunk_chars or lm_config.config().reduce_chunk_chars
+        hier, extra, names = self._hier, self._extra, self._names
         return self._then(
             lambda: ops.LMReduceOp(
                 parsed,
-                key_inputs,
+                key_names,
                 child_columns,
                 children_name,
                 hier,
                 extra,
                 lm=lm,
                 module=module,
-                chunk_chars=chunk,
+                chunk_chars=chunk_chars,
                 on_error=on_error,
                 emit_every=emit_every,
                 constants=constants,
@@ -549,7 +545,7 @@ class GroupedTable:
             _spec(
                 "lm_reduce",
                 parsed,
-                lambda t, ins: GroupedTable(t, self._names).lm_reduce(
+                lambda t, ins: GroupedTable(t, names).lm_reduce(
                     sig, emit=emit, instructions=ins, lm=lm, module=module, chunk_chars=chunk_chars, on_error=on_error
                 ),
             ),
@@ -595,7 +591,8 @@ class GroupedTable:
             raise ValueError(f"lm_fold: init has non-state field(s) {sorted(unknown)}; state is {spec.state}")
         init = {name: init.get(name, sigs.default_value(spec.outputs[name])) for name in spec.state}
         child_name = child.levels[-1] if child.levels else "row"
-        hier, extra = self._hier, self._extra
+        fold_sig = sigs.fold_signature(spec, key_inputs, child_inputs, child_name)
+        hier, extra, names = self._hier, self._extra, self._names
         return self._then(
             lambda: ops.FoldOp(
                 spec,
@@ -616,9 +613,9 @@ class GroupedTable:
             "lm_fold",
             LMSpec(
                 "lm_fold",
-                instructions or "",
+                fold_sig.instructions,
                 tuple(spec.outputs),
-                lambda t, ins: GroupedTable(t, self._names).lm_fold(
+                lambda t, ins: GroupedTable(t, names).lm_fold(
                     sig, init=init, emit=emit, instructions=ins, lm=lm, module=module, on_error=on_error
                 ),
             ),
@@ -668,11 +665,7 @@ def to(outputs: dict[Table, Any], max_concurrency: int | None = None) -> list[li
     per output. Each value is a sink or a list of sinks. Returns per-sink stats for each output,
     in order; raises `tp.sinks.SinkError` at the end if any write failed.
     """
-    try:
-        asyncio.get_running_loop()
-    except RuntimeError:
-        return asyncio.run(ato(outputs, max_concurrency))
-    raise RuntimeError("tp.to() can't run inside an event loop (e.g. Jupyter); use `await tp.ato(...)`")
+    return runtime.run_sync(ato(outputs, max_concurrency), "tp.to", "await tp.ato(...)")
 
 
 async def ato(outputs: dict[Table, Any], max_concurrency: int | None = None) -> list[list[dict[str, Any]]]:
