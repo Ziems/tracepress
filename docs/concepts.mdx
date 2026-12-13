@@ -6,6 +6,9 @@ description: "Map, reduce, and the hierarchy of keys that connects them."
 A TracePress pipeline maps an LLM over rows of a trace, then reduces groups of rows into
 summaries, climbing a hierarchy such as step → trial → task.
 
+<img className="block dark:hidden" src="/images/architecture-light.svg" alt="TracePress architecture: sources flow into the unified TracePress engine to analyze prior traces in bulk or process traces in real time, then export to Grafana, Datadog, pandas, live listeners, or custom sinks" />
+<img className="hidden dark:block" src="/images/architecture-dark.svg" alt="TracePress architecture: sources flow into the unified TracePress engine to analyze prior traces in bulk or process traces in real time, then export to Grafana, Datadog, pandas, live listeners, or custom sinks" />
+
 ## Tables
 
 A source gives you **tables** of rows. A Harbor job has `steps`, `trials` and `tests`:
