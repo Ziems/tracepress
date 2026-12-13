@@ -52,7 +52,7 @@ See [Load traces](/cookbooks/sources).
 | `tp.read.codex(path=None, project=None, limit=None)` | Codex CLI sessions, `~/.codex/sessions` by default. | same as Claude Code |
 | `tp.read.otel(path)` | OTLP JSON files: a file, directory, glob or list. | `traces`, `spans`, `steps`, `tool_calls` (`trace > step`) |
 | `tp.watch.otlp(port=4318, host="127.0.0.1", settle=2.0, idle_timeout=300.0)` | Live traces over OTLP/HTTP at `/v1/traces`. | same as `read.otel` |
-| `tp.replay(source, speed=None, seed=0, drop_closes=0.0, shuffle_within=0, duplicates=0.0)` | A stored source played back as a stream, in timestamp order. `speed=30` is 30x real time. The other arguments inject faults for testing. | same as `source` |
+| `tp.replay(source, speed=None, seed=0, drop_closes=0.0, shuffle_within=0, duplicates=0.0, start=None)` | A stored source played back as a stream, in timestamp order. `speed=30` is 30x real time. `start` (a time) puts every table on one clock; by default each starts from its own first row. The other arguments inject faults for testing. | same as `source` |
 | `tp.from_pandas(df, levels)` | A DataFrame; `levels` are the key columns, outermost first. | a single table |
 | `tp.from_rows(rows)` | Rows you collected earlier. | a single table |
 
@@ -101,6 +101,7 @@ how reduce inputs bind.
 | `events()` | Async iterator over every output event: provisional rows, final rows and `tp.Closed`. |
 | `to(*sinks, name=None)` / `await ato(...)` | Runs the plan and writes rows to [sinks](#sinks) as they're produced. Returns per-sink stats; raises `tp.sinks.SinkError` if a write failed. |
 | `tp.collect(*tables)` / `await tp.acollect(*tables)` | Runs several tables in one pass; shared upstream work runs once. |
+| `tp.to({table: sinks, ...})` / `await tp.ato(...)` | `tp.collect` for sinks: several tables in one pass, each to its own sink or list of sinks. Returns per-sink stats for each. |
 
 ### Tuning and what-if
 
@@ -144,7 +145,7 @@ A client for a server started with [`tracepress serve`](/reference/cli). `token`
 Where a pipeline's rows go: `table.to(sink)`, or `client.register(..., sinks=[sink])`. See
 [Send results to Grafana](/cookbooks/export).
 
-### `tp.sinks.otlp(endpoint=None, *, headers=None, name=None, score=None, label=None, explanation=None, signals=("traces", "logs"))`
+### `tp.sinks.otlp(endpoint=None, *, headers=None, name=None, score=None, label=None, explanation=None, signals=("traces", "logs"), updates=False)`
 
 Sends each final row to an OTLP/HTTP endpoint as a span and a log record, following the GenAI
 evaluation conventions.
@@ -156,6 +157,7 @@ evaluation conventions.
 | `name` | `gen_ai.evaluation.name`. Defaults to the registered pipeline's name, else `"tracepress"`. |
 | `score`, `label`, `explanation` | Columns exported as `gen_ai.evaluation.score.value`, `.score.label` and `.explanation`. |
 | `signals` | `("traces", "logs")`, or just one of them. |
+| `updates` | Also send rows still being computed (e.g. `lm_fold(..., emit="update")` on a live source), as log records. Each row's span waits for its final version. Records carry `tracepress.row.final` and `tracepress.row.version`. |
 
 Other columns become `tracepress.<column>` attributes, and key levels become `tracepress.key.<level>`.
 Rows keyed by an OpenTelemetry trace id join that trace, under the row's `span_id` when it has one.

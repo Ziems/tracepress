@@ -659,6 +659,56 @@ async def acollect(*tables: Table, max_concurrency: int | None = None, lineage: 
     return await runtime.run_async([t._node for t in tables], max_concurrency, lineage=lineage)
 
 
+def to(outputs: dict[Table, Any], max_concurrency: int | None = None) -> list[list[dict[str, Any]]]:
+    """Run several tables in one pass, each writing to its own sinks; shared upstream work runs once.
+
+        tp.to({verdicts: tp.sinks.otlp(name="judge"), outcomes: [tp.sinks.otlp(name="outcome"), mine]})
+
+    The `collect` of sinks: two outputs built on one `lm_fold` make its LM calls once, not once
+    per output. Each value is a sink or a list of sinks. Returns per-sink stats for each output,
+    in order; raises `tp.sinks.SinkError` at the end if any write failed.
+    """
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return asyncio.run(ato(outputs, max_concurrency))
+    raise RuntimeError("tp.to() can't run inside an event loop (e.g. Jupyter); use `await tp.ato(...)`")
+
+
+async def ato(outputs: dict[Table, Any], max_concurrency: int | None = None) -> list[list[dict[str, Any]]]:
+    """`tp.to` for code already inside an event loop."""
+    from .sinks.base import Sink, SinkWriter
+
+    if not outputs:
+        raise ValueError("tp.to(): pass {table: sink, ...}")
+    writers = []
+    for table, sinks in outputs.items():
+        sinks = [sinks] if isinstance(sinks, Sink) else list(sinks)
+        if not sinks:
+            raise ValueError("tp.to(): every table needs at least one sink")
+        writers.append(SinkWriter(sinks, table.schema))
+    telemetry.report_sinks([s.sink for w in writers for s in w.states], server=False)
+    await runtime.run_async([t._node for t in outputs], max_concurrency, [_Writing(w) for w in writers])
+    for writer in writers:
+        writer.raise_errors()
+    return [writer.stats() for writer in writers]
+
+
+class _Writing:
+    """A run's output that goes to a `SinkWriter`, for `tp.to`."""
+
+    def __init__(self, writer) -> None:
+        self.writer = writer
+
+    async def consume(self, queue: asyncio.Queue) -> None:
+        async with self.writer:
+            while (event := await queue.get()) is not ops.END:
+                await self.writer.send(event)
+
+    def result(self) -> None:
+        return None
+
+
 def _spec(op: str, parsed: type[dspy.Signature], remake: Callable[[Table, str], Table]) -> LMSpec:
     return LMSpec(op, parsed.instructions, tuple(sigs.outputs(parsed)), remake)
 

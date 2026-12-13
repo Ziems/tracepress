@@ -9,6 +9,10 @@ id, under the step's span when there is one), so Grafana Tempo, Langfuse or Phoe
 result inside the trace it's about. Rows from other sources get a stable trace id of their own,
 one per trace, trial, trajectory or session.
 
+With `updates=True`, rows still being computed (a live `lm_fold` with `emit="update"`, say)
+go out too, as log records only: spans can't change once sent, so a row's span waits for its
+final version. Every record says which it is in `tracepress.row.final` and `tracepress.row.version`.
+
 Requests are OTLP/HTTP JSON, so this works with Grafana Alloy, the OpenTelemetry Collector,
 Grafana Cloud, Langfuse, Phoenix, Datadog, Honeycomb and anything else that takes OTLP/HTTP.
 """
@@ -90,6 +94,7 @@ class OTLPSink(Sink):
         label: str | None = None,
         explanation: str | None = None,
         signals: Iterable[str] = SIGNALS,
+        updates: bool = False,
         service_name: str = "tracepress",
         max_chars: int = 8192,
         timeout: float = 10.0,
@@ -102,6 +107,9 @@ class OTLPSink(Sink):
         unknown = set(self.signals) - set(SIGNALS)
         if unknown or not self.signals:
             raise ValueError(f"otlp sink: signals must be some of {SIGNALS}, got {self.signals}")
+        if updates and "logs" not in self.signals:
+            raise ValueError("otlp sink: updates=True sends rows in progress as logs, so signals must include 'logs'")
+        self.finals_only = not updates
         self.name, self.score, self.label, self.explanation = name, score, label, explanation
         self.service_name, self.max_chars = service_name, max_chars
         self.timeout, self.retries = timeout, retries
@@ -136,8 +144,9 @@ class OTLPSink(Sink):
         records = [self.record(row) for row in rows]
         resource = {"attributes": _attrs([("service.name", self.service_name)], self.max_chars)}
         scope = {"name": "tracepress", "version": _version()}
-        if "traces" in self.signals:
-            spans = [self._span(r, now) for r in records]
+        finals = [r for row, r in zip(rows, records) if row.final]  # a span can't be updated once sent
+        if "traces" in self.signals and finals:
+            spans = [self._span(r, now) for r in finals]
             body = {"resourceSpans": [{"resource": resource, "scopeSpans": [{"scope": scope, "spans": spans}]}]}
             await self._post("/v1/traces", body)
         if "logs" in self.signals:
@@ -164,6 +173,7 @@ class OTLPSink(Sink):
         attrs += evaluation
         attrs += [(f"tracepress.key.{level}", ident) for level, ident in row.key]
         attrs += [(f"tracepress.{name}", value) for name, value in values.items()]
+        attrs += [("tracepress.row.final", row.final), ("tracepress.row.version", row.version)]
         return {
             "trace_id": trace_id,
             "span_id": _hash(self._eval_name, row.key, size=16),
@@ -254,6 +264,7 @@ def otlp(
     label: str | None = None,
     explanation: str | None = None,
     signals: Iterable[str] = SIGNALS,
+    updates: bool = False,
     service_name: str = "tracepress",
     max_chars: int = 8192,
     timeout: float = 10.0,
@@ -268,6 +279,8 @@ def otlp(
     - `score`, `label`, `explanation`: the columns that hold the result's number, its category
       and why, exported under the GenAI evaluation conventions. All optional.
     - `signals`: `("traces", "logs")` by default; pass one to send only that.
+    - `updates`: also send rows still in progress (e.g. `lm_fold(..., emit="update")` on a
+      live source), as log records; each row's span is sent once, with its final version.
     """
     return OTLPSink(
         endpoint,
@@ -277,6 +290,7 @@ def otlp(
         label=label,
         explanation=explanation,
         signals=signals,
+        updates=updates,
         service_name=service_name,
         max_chars=max_chars,
         timeout=timeout,

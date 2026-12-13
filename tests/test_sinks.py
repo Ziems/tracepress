@@ -6,6 +6,7 @@ import time
 
 import pytest
 from aiohttp import web
+from fakes import FuncLM
 from test_otel import request, semconv_trace
 
 import tracepress as tp
@@ -124,6 +125,21 @@ def test_a_failing_sink_doesnt_stop_the_others():
     with pytest.raises(SinkError, match="broken: 1 failed call"):
         tp.from_rows([trial_row("t", "a", 1), trial_row("t", "a", 2)]).to(Broken(), good)
     assert len(good.rows) == 2
+
+
+def test_to_writes_several_outputs_and_shares_their_lm_calls():
+    lm = FuncLM(lambda f: {"label": "x"})
+    labelled = tp.from_rows([trial_row("t", "a", i) for i in range(3)]).lm_map("text -> label", lm=lm)
+    flagged = labelled.filter(lambda r: r.step > 0)
+    every, few, extra = Recording(), Recording(), Recording()
+    stats = tp.to({labelled: every, flagged: [few, extra]})
+    assert lm.calls == 3  # the lm_map ran once for both outputs
+    assert sum(map(len, every.batches)) == 3 and sum(map(len, few.batches)) == 2
+    assert [[s["rows"] for s in out] for out in stats] == [[3], [2, 2]]
+    with pytest.raises(SinkError):
+        tp.to({labelled: [Broken(), Recording()]})
+    with pytest.raises(ValueError, match="at least one sink"):
+        tp.to({labelled: []})
 
 
 # --- OTLP --------------------------------------------------------------------------------
@@ -262,6 +278,40 @@ def test_otlp_checks_its_columns_and_signals():
         tp.from_rows([trial_row("t", "a", 1)]).select("text").to(tp.sinks.otlp(label="verdict"))
     with pytest.raises(ValueError, match="signals"):
         tp.sinks.otlp(signals=("metrics",))
+
+
+def test_otlp_updates_send_rows_in_progress_as_logs():
+    collector = Collector()
+
+    async def go():
+        app = web.Application()
+        app.router.add_post("/v1/traces", collector.handle)
+        app.router.add_post("/v1/logs", collector.handle)
+        runner = web.AppRunner(app)
+        await runner.setup()
+        site = web.TCPSite(runner, "127.0.0.1", 0)
+        await site.start()
+        try:
+            sink = tp.sinks.otlp(f"http://127.0.0.1:{runner.addresses[0][1]}", updates=True, label="verdict")
+            assert not sink.finals_only
+            rows = [
+                Row(trial_row("t", "a", 1).key, {"verdict": "fine"}, final=False, version=1),
+                Row(trial_row("t", "a", 1).key, {"verdict": "stuck"}, final=False, version=2),
+                Row(trial_row("t", "a", 1).key, {"verdict": "stuck"}, final=True, version=3),
+            ]
+            async with SinkWriter([sink], tp.from_rows([trial_row("t", "a", 1, verdict="x")]).schema) as writer:
+                for row in rows:
+                    await writer.send(RowUpdated(row))
+        finally:
+            await runner.cleanup()
+
+    asyncio.run(go())
+    logs, spans = collector.logs(), collector.spans()
+    assert [attrs(r)["tracepress.row.version"] for r in logs] == [1, 2, 3]
+    assert [attrs(r)["tracepress.row.final"] for r in logs] == [False, False, True]
+    assert len(spans) == 1 and attrs(spans[0])["gen_ai.evaluation.score.label"] == "stuck"
+    with pytest.raises(ValueError, match="updates"):
+        tp.sinks.otlp(updates=True, signals=("traces",))
 
 
 def test_otlp_endpoint_defaults(monkeypatch):

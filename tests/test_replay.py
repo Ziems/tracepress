@@ -69,6 +69,24 @@ def test_speed_follows_timestamps(harbor_dir):
     assert time.monotonic() - start >= 0.18
 
 
+def test_start_puts_tables_on_one_clock(harbor_dir):
+    # Steps happen at 0:00:01-0:00:03, and trials finish at 0:01:00. On their own clocks both
+    # tables start at once; from a shared start, trial rows wait the minute (0.3s at 200x).
+    src = tp.read.harbor(harbor_dir)
+
+    def seconds(replay, table):
+        began = time.monotonic()
+        replay_events(replay, table)
+        return time.monotonic() - began
+
+    assert seconds(tp.replay(src, speed=200), "trials") < 0.15
+    shared = tp.replay(src, speed=200, start="2026-01-01T00:00:00Z")
+    assert seconds(shared, "trials") >= 0.28
+    assert seconds(shared, "steps") < 0.15
+    with pytest.raises(ValueError, match="start"):
+        tp.replay(src, start="not a time")
+
+
 def test_replay_validates_arguments(harbor_dir):
     src = tp.read.harbor(harbor_dir)
     with pytest.raises(ValueError, match="bounded"):

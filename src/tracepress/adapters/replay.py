@@ -16,16 +16,27 @@ from .base import Adapter
 TIME_COLUMNS = ("timestamp", "finished_at", "started_at")
 
 
+def _seconds(value: object) -> float | None:
+    """A timestamp as epoch seconds: a number, a datetime or an ISO 8601 string."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        return float(value)
+    if isinstance(value, datetime):
+        return value.timestamp()
+    if isinstance(value, str):
+        try:
+            return datetime.fromisoformat(value.replace("Z", "+00:00")).timestamp()
+        except ValueError:
+            return None
+    return None
+
+
 def _time(row: Row, columns: tuple[str, ...]) -> float | None:
     for column in columns:
-        value = row.values.get(column)
-        if isinstance(value, (int, float)):
-            return float(value)
-        if isinstance(value, str):
-            try:
-                return datetime.fromisoformat(value.replace("Z", "+00:00")).timestamp()
-            except ValueError:
-                continue
+        t = _seconds(row.values.get(column))
+        if t is not None:
+            return t
     return None
 
 
@@ -41,6 +52,7 @@ class ReplayAdapter(Adapter):
         shuffle_within: int,
         duplicates: float,
         time_columns: tuple[str, ...],
+        start: float | None = None,
     ):
         self.source = source
         self.levels = source.levels
@@ -50,6 +62,7 @@ class ReplayAdapter(Adapter):
         self.shuffle_within = shuffle_within
         self.duplicates = duplicates
         self.time_columns = time_columns
+        self.start = start
 
     def tables(self) -> dict[str, Schema]:
         return self.source.tables()
@@ -58,7 +71,9 @@ class ReplayAdapter(Adapter):
         timeline = await self.timeline(table)
         rng = random.Random(self.seed)
         timeline = self._shuffle(timeline, rng)
-        start = timeline[0][0] if timeline else 0.0
+        # Each table keeps its own clock, from its first event, unless `start` gives them one:
+        # then a table whose first row comes later (e.g. trials, at their finish) waits for it.
+        start = self.start if self.start is not None else timeline[0][0] if timeline else 0.0
         clock = asyncio.get_running_loop().time()
         for t, event in timeline:
             if self.speed:
@@ -143,6 +158,7 @@ def replay(
     shuffle_within: int = 0,
     duplicates: float = 0.0,
     time_columns: tuple[str, ...] = TIME_COLUMNS,
+    start: float | str | datetime | None = None,
 ) -> ReplayAdapter:
     """Replay a bounded source as a stream, in timestamp order.
 
@@ -154,6 +170,11 @@ def replay(
     - `shuffle_within`: shuffle rows within windows of this many events.
     - `duplicates`: fraction of rows sent twice.
 
+    `start` is the moment the replay's clock starts from (epoch seconds, a datetime or an ISO
+    string). By default each table starts from its own first row, so with `speed` set, two
+    tables of one pipeline (steps and trials, say) can drift apart; give them the same `start`
+    to keep them on one clock. Rows from before `start` play at once.
+
     With a warm LM cache, a pipeline over `replay(src)` must give the same final rows as
     over `src` itself.
     """
@@ -162,4 +183,9 @@ def replay(
     for name, p in (("drop_closes", drop_closes), ("duplicates", duplicates)):
         if not 0 <= p <= 1:
             raise ValueError(f"{name} must be between 0 and 1")
-    return ReplayAdapter(source, speed, seed, drop_closes, shuffle_within, duplicates, tuple(time_columns))
+    origin = None
+    if start is not None:
+        origin = _seconds(start)
+        if origin is None:
+            raise ValueError(f"replay: can't read start={start!r} as a time")
+    return ReplayAdapter(source, speed, seed, drop_closes, shuffle_within, duplicates, tuple(time_columns), origin)
