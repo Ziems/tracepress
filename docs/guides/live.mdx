@@ -19,7 +19,7 @@ tp.configure(lm="openrouter:openai/gpt-6-luna")
 live = tp.watch.otlp(port=4318)          # point your exporter at http://localhost:4318/v1/traces
 
 monitor = live.steps.group_by("trace").lm_fold(
-    "progress, step -> progress, stuck: bool, concern",
+    "progress, source, message, reasoning, tool_calls, observation -> progress, stuck: bool, concern",
     instructions="You are monitoring a coding agent live. `previous_progress` is your running note "
                  "on what it has done so far. Update it with the newest step. Set `stuck` if the agent "
                  "seems to be looping or making no headway, and give a short `concern` (or 'none').",
@@ -107,7 +107,7 @@ listens on localhost by default; any other `--host` needs `--token`.
   <Card title="CLI" icon="terminal" href="/reference/cli">
     Every `tracepress serve` option.
   </Card>
-  <Card title="Load traces" icon="database" href="/guides/sources">
+  <Card title="Load trace sources" icon="database" href="/guides/sources">
     Which OpenTelemetry conventions become steps.
   </Card>
 </CardGroup>

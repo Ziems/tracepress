@@ -29,7 +29,6 @@ from ..schema import Schema
 from .base import (
     IMAGE_PLACEHOLDER,
     STEP_COLUMNS,
-    STEP_RECORD,
     TOOL_CALL_COLUMNS,
     Source,
     emit_step_events,
@@ -732,7 +731,7 @@ def otel_tables() -> dict[str, Schema]:
     return {
         "traces": Schema(("trace",), dict(TRACE_COLUMNS)),
         "spans": Schema(("trace", "span"), dict(SPAN_COLUMNS)),
-        "steps": Schema(("trace", "step"), dict(OTEL_STEP_COLUMNS), {}, STEP_RECORD),
+        "steps": Schema(("trace", "step"), dict(OTEL_STEP_COLUMNS)),
         "tool_calls": Schema(("trace", "step", "call"), dict(OTEL_CALL_COLUMNS)),
     }
 

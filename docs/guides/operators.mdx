@@ -14,7 +14,7 @@ one-line DSPy signature string or a `dspy.Signature` subclass:
 ```python
 # One-line string: outputs default to str unless typed
 notes = src.steps.lm_map(
-    "step -> what_happened, is_mistake: bool, severity: Literal['low', 'med', 'high']",
+    "source, message, reasoning, tool_calls, observation -> what_happened, is_mistake: bool, severity: Literal['low', 'med', 'high']",
     instructions="Summarize this step in one sentence and flag mistakes.",
 )
 
@@ -22,7 +22,8 @@ notes = src.steps.lm_map(
 class StepJudge(dspy.Signature):
     """Decide whether this agent step made real progress."""
 
-    step: dict = dspy.InputField(desc="the full agent step")
+    message: str | None = dspy.InputField(desc="agent message")
+    tool_calls: list | None = dspy.InputField(desc="tool calls and their results")
     progress: bool = dspy.OutputField(desc="True if the step moved closer to the goal")
     reason: str = dspy.OutputField(desc="one-sentence justification")
 
@@ -30,11 +31,10 @@ judged = src.steps.lm_map(StepJudge, module=dspy.ChainOfThought)
 ```
 
 - **Input types are inferred from the table schema.** Writing `"reward -> note"` on a table where
-  `reward` is `float` automatically types the input as `float | None` (explicit annotations in
-  the signature always win).
-- **Whole-row inputs:** naming an input after the table's deepest key level (such as `step` on
-  `src.steps`) passes the row's content columns (`source`, `message`, `reasoning`, `tool_calls`,
-  `observation`) as one dict, dropping empty and bookkeeping fields.
+  `reward` is `float` automatically types the input as `float | None`, and `tool_calls` takes
+  `list | None` (explicit annotations in the signature always win).
+- **Columns and key levels bind directly by name:** naming `message` or `tool_calls` passes that
+  column; naming a key level like `task` or `step` passes its ID from `row.key`.
 
 ## Reduces & group constants
 
@@ -84,7 +84,7 @@ still run concurrently):
 
 ```python
 monitor = src.steps.group_by("trial").lm_fold(
-    "progress, step -> progress, stuck: bool, concern",
+    "progress, source, message, reasoning, tool_calls, observation -> progress, stuck: bool, concern",
     init={"progress": ""},
     emit="update",
 )

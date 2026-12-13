@@ -57,17 +57,14 @@ def encode_schema(schema: Schema) -> dict[str, Any]:
         "levels": list(schema.levels),
         "columns": columns,
         "grain": dict(schema.grain),
-        "record": None if schema.record is None else list(schema.record),
     }
 
 
 def decode_schema(data: dict[str, Any]) -> Schema:
     raw = data.get("columns")
     columns = None if raw is None else {k: _TYPES.get(t, Any) for k, t in raw.items()}
-    record = data.get("record")
     return Schema(
         tuple(data["levels"]),
         columns,
         {k: int(v) for k, v in (data.get("grain") or {}).items()},
-        None if record is None else tuple(record),
     )

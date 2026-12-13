@@ -27,14 +27,13 @@ The same pipeline runs on a finished batch or a live stream, and it's built on [
 - [Dec 2026] **Sinks: send results to Grafana, Langfuse or any OpenTelemetry backend**, next to the traces they're about: [**docs**](https://docs.tracepress.ai/guides/sinks)
 - [Nov 2026] **Lineage, cached reruns, GEPA prompt tuning and `tracepress serve`**: [**docs**](https://docs.tracepress.ai/quickstart#drill-down-and-rerun)
 - [Oct 2026] **TypeSafe's Jev is supported**: matches GPT-6-luna on Who&When Pro at about a third of the cost: [**docs**](https://docs.tracepress.ai/guides/models#jev)
-- [Oct 2026] **Terminal-Bench 2.0 failure taxonomies built in**: [**docs**](https://docs.tracepress.ai/cookbooks/taxonomies)
 - [Oct 2026] **Hierarchical Map Reduce for Trace Science**: [**blog**](https://noahziems.com/trace-science)
 
 ## Overview
 
 TracePress **makes trace analysis a few lines of code**
 - `lm_map`, `lm_reduce` and `lm_fold` over steps, trials and tasks
-- One-line DSPy signatures: `"step -> what_happened, is_mistake: bool"`
+- One-line DSPy signatures: `"source, message, tool_calls -> what_happened, is_mistake: bool"`
 - Results as plain rows, pandas with `.to_pandas()`, or straight into Grafana with `.to(tp.sinks.otlp())`
 
 TracePress **runs the same pipeline on a batch or a live stream**
@@ -91,7 +90,10 @@ the failures have in common per task:
 src = tp.read.harbor("jobs/my-job")
 # failed_tests and failed_runs are small reduces: see examples/failure_modes.py
 
-notes = src.steps.lm_map("step -> what_happened, is_mistake: bool", instructions="Summarize this step ...")
+notes = src.steps.lm_map(
+    "source, message, reasoning, tool_calls, observation -> what_happened, is_mistake: bool",
+    instructions="Summarize this step ...",
+)
 
 per_trial = (
     notes.join(src.trials, on="trial")
@@ -138,7 +140,7 @@ on your own Harbor job, such as one from
 
 | Task | Examples |
 |---|---|
-| Failure analysis | [Failure modes per task](https://github.com/Ziems/tracepress/blob/main/examples/failure_modes.py), [Terminal-Bench taxonomies](https://github.com/Ziems/tracepress/blob/main/examples/harbor_taxonomy.py) |
+| Failure analysis | [Failure modes per task](https://github.com/Ziems/tracepress/blob/main/examples/failure_modes.py) |
 | Live monitoring | [Running notes per trial](https://github.com/Ziems/tracepress/blob/main/examples/live_monitor.py), [Pipelines on a server](https://docs.tracepress.ai/guides/live#keep-pipelines-running-on-a-server) |
 | Prompt tuning | [GEPA on step kinds](https://github.com/Ziems/tracepress/blob/main/examples/optimize_step_kinds.py) |
 | Walkthrough | [A whole analysis, saved with its outputs](https://github.com/Ziems/tracepress/blob/main/examples/explore_results.ipynb) |

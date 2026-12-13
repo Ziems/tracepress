@@ -16,7 +16,7 @@ from typing import Any
 from ..rows import Closed, Event, Key, Row, RowAdded
 from ..schema import Schema
 from .atif import clean_content, load_json, step_rows
-from .base import STEP_COLUMNS, STEP_RECORD, TOOL_CALL_COLUMNS, Source, duration_s
+from .base import STEP_COLUMNS, TOOL_CALL_COLUMNS, Source, duration_s
 
 TRIAL_COLUMNS = {
     "job_id": str,
@@ -111,7 +111,7 @@ class HarborSource(Source):
         per_trial = {c: 3 for c in CARRIED}  # one value per trial (dataset > task > trial)
         return {
             "trials": Schema(self.levels[:3], dict(TRIAL_COLUMNS)),
-            "steps": Schema(self.levels, {**carried, **STEP_COLUMNS}, per_trial, STEP_RECORD),
+            "steps": Schema(self.levels, {**carried, **STEP_COLUMNS}, per_trial),
             "tool_calls": Schema((*self.levels, "call"), {**carried, **TOOL_CALL_COLUMNS}, per_trial),
             "tests": Schema((*self.levels[:3], "test"), {**carried, **TEST_COLUMNS}, per_trial),
         }

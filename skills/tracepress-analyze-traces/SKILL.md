@@ -132,7 +132,7 @@ For live or streamed traces, use the `tracepress-stream-traces` skill instead.
    )
 
    notes = src.steps.lm_map(
-       "step -> what_happened, is_mistake: bool",
+       "source, message, reasoning, tool_calls, observation -> what_happened, is_mistake: bool",
        instructions="Summarize this step in one sentence; was it a mistake? "
        "For a user step (the first is the task), say what the agent was asked to do.",
    )
@@ -155,13 +155,11 @@ For live or streamed traces, use the `tracepress-stream-traces` skill instead.
    Before writing it, read "Getting good output" below: which operators get Chain of Thought,
    and what context to pass in.
 
-   **Name the row's own level to pass the whole row**: `step` on a steps table is the step's
-   `source, message, reasoning, tool_calls, observation` as one record (the same in `lm_reduce` and
-   `lm_fold`, where `step` gives each child step). Otherwise pass columns as they are (e.g.
-   `name, arguments: dict, result` for a `tool_calls` row) rather than rendering them into one text
-   column: DSPy labels each field, and nothing gets cut. Don't clip tool output in prompts; an error is often in the middle of a long
-   log. (`clip` in `tracepress.pipelines.harbor` is for printing results.) `examples/failure_modes.py` has the full four-level
-   pipeline, including failed-run counts.
+   **Pass columns explicitly as they are** (e.g. `source, message, reasoning, tool_calls, observation`
+   for a step, or `name, arguments, result` for a `tool_calls` row) rather than rendering them into
+   one text column: DSPy labels each field, and nothing gets cut. Don't clip tool output in prompts;
+   an error is often in the middle of a long log. `examples/failure_modes.py` has the full
+   four-level pipeline, including failed-run counts.
 
    Operators:
    - `map(fn, columns=...)`, `filter(pred)`, `select(*cols)`, `explode(col)`: plain Python, free
@@ -309,32 +307,6 @@ ignored evidence, or none), and ask the note to quote the reasoning. Then run a 
 short and sharp: a vague flag like "unjustified assumption" fires on everything and buries the
 signal. Section 7 of `examples/explore_results.ipynb` is a worked example.
 
-## Built-in pipelines
-
-For Harbor jobs, `tp.pipelines.harbor` has the two failure taxonomies from the Terminal-Bench 2.0
-paper (arXiv:2601.11868). Try these before writing your own failure analysis when the user asks
-"how do these runs fail?" in Terminal-Bench terms.
-
-```python
-from tracepress.pipelines import harbor
-
-modes = harbor.trajectory_taxonomy(src)  # one row per (failed trial, failure mode)
-wide = harbor.trajectory_labels_wide(modes.collect())  # one dict per trial, plus class rollups
-commands = harbor.step_taxonomy(src)  # one row per failed tool call
-```
-
-- `trajectory_taxonomy(src, failed_only=True, modes=TRAJECTORY_MODES)`: each agent step is
-  digested, the digests are joined into a per-trial transcript, and each of the 9 modes gets its
-  own rubric judge. Columns: `failure_mode`, `mode_class`, `matched`, `rationale` (cites step
-  numbers) and `transcript`. Cost: one call per agent step plus 9 per trial.
-- `step_taxonomy(src, failed_only=False, taxonomy=COMMAND_TAXONOMY)`: detects whether each tool
-  call failed, then classifies it as `error_category` / `error_subcategory`. A subcategory outside
-  the taxonomy becomes `"other"`. Cost: one call per tool call plus one per failure.
-- Both taxonomies are plain dicts (`TRAJECTORY_MODES` of `Mode(cls, name, definition, rubric)`,
-  `COMMAND_TAXONOMY` of category to subcategories). Copy and edit them to change the labels.
-- `examples/harbor_taxonomy.py` runs both and prints rates. Section 6 of the notebook shows
-  them as tables.
-
 ## Pitfalls
 
 - **Pass plain Python values into pipelines, not numpy or pandas values.** `np.float64(1.0)` renders
@@ -342,7 +314,7 @@ commands = harbor.step_taxonomy(src)  # one row per failed tool call
   from `Row`s, not DataFrame columns.
 - **Don't name a column after a key level.** For example, use `step_text`, not `step`. `map` raises
   an error when a column would shadow a level, and a signature input named `step` on a steps table
-  means the whole step.
+  binds to the step's key ID (`1`, `2`, ...).
 - **`lm_filter` needs exactly one `bool` output**, and `lm_extract` exactly one `list[...]` output.
   Unknown input names fail when the pipeline is built, before any LLM call.
 - **Changing prompts, instructions or input rendering re-runs those calls.** Avoid gratuitous edits

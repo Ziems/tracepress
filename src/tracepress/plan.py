@@ -86,12 +86,10 @@ class Table:
     def select(self, *columns: str) -> Table:
         self.schema.require(columns, "select")
         known = self.schema.columns or {}
-        record = tuple(c for c in self.schema.record if c in columns) if self.schema.record is not None else None
         schema = Schema(
             self.schema.levels,
             {c: known.get(c, Any) for c in columns if c not in self.schema.levels},
             {c: d for c, d in self.schema.grain.items() if c in columns},
-            record or None,
         )
         return self._then(lambda: ops.SelectOp(list(columns)), schema, "select")
 
@@ -215,12 +213,12 @@ class Table:
         on_error: str = "skip",
     ) -> Table:
         """One LM call per row; the signature's outputs become new columns."""
-        parsed, records = self._row_inputs(sig, sigs.parse(sig, instructions))
+        parsed = sigs.with_column_types(sig, sigs.parse(sig, instructions), self.schema.columns or {})
         self.schema.require(sigs.inputs(parsed), "lm_map")
         schema = self.schema.with_columns(sigs.outputs(parsed))
         remake = lambda t, ins: t.lm_map(sig, instructions=ins, lm=lm, module=module, on_error=on_error)
         return self._then(
-            lambda: ops.LMMapOp(parsed, lm=lm, module=module, on_error=on_error, records=records),
+            lambda: ops.LMMapOp(parsed, lm=lm, module=module, on_error=on_error),
             schema,
             "lm_map",
             _spec("lm_map", parsed, remake),
@@ -236,12 +234,12 @@ class Table:
         on_error: str = "skip",
     ) -> Table:
         """Keep rows where the signature's single bool output is true."""
-        parsed, records = self._row_inputs(sig, sigs.parse(sig, instructions))
+        parsed = sigs.with_column_types(sig, sigs.parse(sig, instructions), self.schema.columns or {})
         sigs.bool_output(parsed)
         self.schema.require(sigs.inputs(parsed), "lm_filter")
         remake = lambda t, ins: t.lm_filter(sig, instructions=ins, lm=lm, module=module, on_error=on_error)
         return self._then(
-            lambda: ops.LMFilterOp(parsed, lm=lm, module=module, on_error=on_error, records=records),
+            lambda: ops.LMFilterOp(parsed, lm=lm, module=module, on_error=on_error),
             self.schema,
             "lm_filter",
             _spec("lm_filter", parsed, remake),
@@ -263,7 +261,7 @@ class Table:
         `"trace -> failures: list[str]"` makes a `failure` level with a `failure` column.
         Elements that are objects become columns. `keep` carries parent columns along.
         """
-        parsed, records = self._row_inputs(sig, sigs.parse(sig, instructions))
+        parsed = sigs.with_column_types(sig, sigs.parse(sig, instructions), self.schema.columns or {})
         output = sigs.list_output(parsed)
         self.schema.require([*sigs.inputs(parsed), *keep], "lm_extract")
         level = level or output.rstrip("s")
@@ -272,9 +270,7 @@ class Table:
             (*self.schema.levels, level), {**{k: known.get(k, Any) for k in keep}, level: Any}, self._kept_grain(keep)
         )
         return self._then(
-            lambda: ops.LMExtractOp(
-                parsed, level, list(keep), lm=lm, module=module, on_error=on_error, records=records
-            ),
+            lambda: ops.LMExtractOp(parsed, level, list(keep), lm=lm, module=module, on_error=on_error),
             schema,
             "lm_extract",
             _spec(
@@ -285,18 +281,6 @@ class Table:
                 ),
             ),
         )
-
-    def _row_inputs(self, sig: SigLike, parsed):
-        """Fit a row operator's signature to this table.
-
-        An input named after the row's own level (`step` on a steps table) gets the whole row,
-        and an input left untyped in a string signature (`reward`) takes its column's type.
-        """
-        parsed = sigs.with_column_types(sig, parsed, self.schema.columns or {})
-        name = self.schema.row_name
-        if name is None or name not in sigs.inputs(parsed):
-            return parsed, {}
-        return sigs.as_record(parsed, name), {name: self.schema.record}
 
     # --- Running ------------------------------------------------------------------------
 
@@ -473,14 +457,6 @@ class GroupedTable:
             if n in self._key_names or n in self._constants
         }
 
-    def _record(self, names) -> tuple[str, tuple[str, ...] | None] | None:
-        """(child level, its columns) when an input names the child level, e.g. `step`."""
-        child = self._table.schema
-        name = child.row_name
-        if name is None or name in self._key_names or name not in names:
-            return None
-        return name, child.record
-
     def lm_reduce(
         self,
         sig: SigLike,
@@ -497,8 +473,8 @@ class GroupedTable:
         Inputs naming a group key, or a column with one value per group (a trial's reward
         on its steps), get that single value; such columns are also carried onto the output
         rows. Inputs naming child columns get the group's values as one aligned record per
-        child. The child level's name (`step`) gets each child's whole row; `rows` gets
-        whole records with every column. `group_by()` with no names reduces the whole table.
+        child; `rows` gets whole records with every column. `group_by()` with no names reduces
+        the whole table.
 
         `emit="update"` (or `tp.every(n)`) also emits provisional rows on live streams,
         updated as each child (or batch of n) arrives. The final row is the same full
@@ -511,7 +487,6 @@ class GroupedTable:
         key_names = tuple(key_inputs)
         constants = tuple(n for n in key_names if n in self._constants)
         child_inputs = [n for n in sigs.inputs(parsed) if n not in key_inputs]
-        record = self._record(child_inputs)
         if sigs.ROWS in child_inputs:
             if child_inputs != [sigs.ROWS]:
                 raise ValueError("lm_reduce: `rows` already includes every column; don't list columns too")
@@ -538,7 +513,6 @@ class GroupedTable:
                 on_error=on_error,
                 emit_every=emit_every,
                 constants=constants,
-                record=record,
             ),
             sigs.outputs(parsed),
             "lm_reduce",
@@ -564,8 +538,8 @@ class GroupedTable:
     ) -> Table:
         """Carry state through each group's children, one LM call per child, in key order.
 
-        Fields on both sides of the arrow are state: `"progress, step -> progress, stuck: bool"`
-        reads the previous `progress` and the newest child's `step`, and writes the new
+        Fields on both sides of the arrow are state: `"progress, message -> progress, stuck: bool"`
+        reads the previous `progress` and the newest child's `message`, and writes the new
         `progress` (plus `stuck`). The output row holds the state after the last child.
 
         `init` sets initial state (default: "", [], 0 or False by type). `emit="update"`
@@ -580,11 +554,7 @@ class GroupedTable:
         child_names = [n for n in spec.inputs if n not in spec.state and n not in key_inputs]
         child.require(child_names, "lm_fold")
         known = child.columns or {}
-        record = self._record(child_names)
-        child_inputs = {
-            n: dict if record and n == record[0] else known.get(n, str) if n not in child.levels else str
-            for n in child_names
-        }
+        child_inputs = {n: known.get(n, str) if n not in child.levels else str for n in child_names}
         init = dict(init or {})
         unknown = set(init) - set(spec.state)
         if unknown:
@@ -607,7 +577,6 @@ class GroupedTable:
                 on_error=on_error,
                 emit_every=emit_every,
                 constants=constants,
-                record=record,
             ),
             dict(spec.outputs),
             "lm_fold",

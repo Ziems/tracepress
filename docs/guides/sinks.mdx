@@ -15,7 +15,7 @@ tp.configure(lm="openrouter:openai/gpt-6-luna")
 src = tp.read.otel("traces.jsonl")
 
 verdicts = src.steps.group_by("trace").lm_reduce(
-    "step -> verdict, why, score: float",
+    "source, message, tool_calls, observation -> verdict, why, score: float",
     instructions="Did this agent run succeed? `verdict` is success, partial or failure; "
                  "`score` is 0 to 1; `why` is one sentence.",
 )
@@ -98,7 +98,9 @@ client = tp.connect("localhost:7700")
 client.stream(tp.watch.otlp())
 
 live = client.source
-stuck = live.steps.group_by("trace").lm_fold("progress, step -> progress, stuck: bool, concern")
+stuck = live.steps.group_by("trace").lm_fold(
+    "progress, source, message, reasoning, tool_calls, observation -> progress, stuck: bool, concern"
+)
 client.register(
     name="stuck-monitor",
     pipeline=stuck,
