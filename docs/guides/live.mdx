@@ -19,7 +19,7 @@ tp.configure(lm="openrouter:openai/gpt-6-luna")
 live = tp.watch.otlp(port=4318)          # point your exporter at http://localhost:4318/v1/traces
 
 monitor = live.steps.group_by("trace").lm_fold(
-    "progress, source, message, reasoning, tool_calls: list[dict], observation -> progress, stuck: bool, concern",
+    "progress, step -> progress, stuck: bool, concern",
     instructions="You are monitoring a coding agent live. `previous_progress` is your running note "
                  "on what it has done so far. Update it with the newest step. Set `stuck` if the agent "
                  "seems to be looping or making no headway, and give a short `concern` (or 'none').",
@@ -79,7 +79,7 @@ client.register(name="frustration", pipeline=frustration)
 
 # in another process, e.g. a Slack bot
 async for e in tp.connect("localhost:7700").listen("frustration"):
-    if e.kind != "closed" and e.row.frustrated:
+    if not isinstance(e, tp.Closed) and e.row.frustrated:
         slack.post(e.row.why)
 ```
 
@@ -88,7 +88,7 @@ replaces it.
 
 To send results to Grafana, Langfuse or another OpenTelemetry backend instead of listening for
 them yourself, pass sinks: `client.register(..., sinks=[tp.sinks.otlp("http://collector:4318")])`.
-See [Send results to Grafana](/cookbooks/export).
+See [Sinks](/guides/sinks).
 
 <Warning>
 Registering ships the pipeline's code (pickled), so the server runs what clients send. It
@@ -98,8 +98,8 @@ listens on localhost by default; any other `--host` needs `--token`.
 ## Next steps
 
 <CardGroup cols={2}>
-  <Card title="Send results to Grafana" icon="chart-line" href="/cookbooks/export">
-    Write results to any OpenTelemetry backend as they're produced.
+  <Card title="Sinks" icon="chart-line" href="/guides/sinks">
+    Write results to Grafana, Datadog, Langfuse, or custom sinks as they're produced.
   </Card>
   <Card title="Live agent monitoring in a dashboard" icon="gauge" href="https://github.com/Ziems/tp-live-agent-monitoring">
     Five coding agents on Terminal-Bench, monitored live in Grafana.
@@ -107,7 +107,7 @@ listens on localhost by default; any other `--host` needs `--token`.
   <Card title="CLI" icon="terminal" href="/reference/cli">
     Every `tracepress serve` option.
   </Card>
-  <Card title="Load traces" icon="database" href="/cookbooks/sources">
+  <Card title="Load traces" icon="database" href="/guides/sources">
     Which OpenTelemetry conventions become steps.
   </Card>
 </CardGroup>

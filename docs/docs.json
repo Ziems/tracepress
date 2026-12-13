@@ -25,27 +25,43 @@
         ]
       },
       {
+        "group": "Guides",
+        "pages": [
+          "guides/sources",
+          "guides/operators",
+          "guides/models",
+          "guides/sinks",
+          "guides/live",
+          "guides/optimize"
+        ]
+      },
+      {
         "group": "Cookbooks",
         "pages": [
-          "cookbooks/sources",
-          "models",
           "cookbooks/failure-modes",
-          "pipelines",
+          "cookbooks/taxonomies",
           "cookbooks/frustration",
-          "cookbooks/live",
-          "cookbooks/export",
-          "cookbooks/optimize"
+          "cookbooks/grafana"
         ]
       },
       {
         "group": "Reference",
         "pages": [
           "reference/python",
-          "reference/cli"
+          "reference/cli",
+          "telemetry"
         ]
       }
     ]
   },
+  "redirects": [
+    { "source": "/models", "destination": "/guides/models" },
+    { "source": "/pipelines", "destination": "/cookbooks/taxonomies" },
+    { "source": "/cookbooks/sources", "destination": "/guides/sources" },
+    { "source": "/cookbooks/live", "destination": "/guides/live" },
+    { "source": "/cookbooks/export", "destination": "/guides/sinks" },
+    { "source": "/cookbooks/optimize", "destination": "/guides/optimize" }
+  ],
   "navbar": {
     "links": [
       {

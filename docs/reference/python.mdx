@@ -15,7 +15,7 @@ Sets global defaults. Unknown names raise `TypeError`.
 
 | Setting | Default | |
 |---|---|---|
-| `lm` | none | Model for every LM operator: a model string or a `tp.LM`. See [Choose a model](/models). |
+| `lm` | none | Model for every LM operator: a model string or a `tp.LM`. See [Choose a model](/guides/models). |
 | `max_concurrency` | `128` | LM calls in flight at once. |
 | `request_timeout` | `30.0` | Seconds before a per-row or fold-step call is abandoned and retried. |
 | `reduce_timeout` | `120.0` | The same, for full reduce and merge calls. |
@@ -42,7 +42,7 @@ Calls, tokens, cost, errors and time for the latest run, even one still going. `
 ## Sources
 
 A source has one or more tables, as attributes (`src.steps`) or by name (`src.table("steps")`).
-See [Load traces](/cookbooks/sources).
+See [Load traces](/guides/sources).
 
 | Function | Reads | Tables (levels) |
 |---|---|---|
@@ -54,9 +54,13 @@ See [Load traces](/cookbooks/sources).
 | `tp.watch.otlp(port=4318, host="127.0.0.1", settle=2.0, idle_timeout=300.0)` | Live traces over OTLP/HTTP at `/v1/traces`. | same as `read.otel` |
 | `tp.replay(source, speed=None, seed=0, drop_closes=0.0, shuffle_within=0, duplicates=0.0, start=None)` | A stored source played back as a stream, in timestamp order. `speed=30` is 30x real time. `start` (a time) puts every table on one clock; by default each starts from its own first row. The other arguments inject faults for testing. | same as `source` |
 | `tp.from_pandas(df, levels)` | A DataFrame; `levels` are the key columns, outermost first. | a single table |
-| `tp.from_rows(rows)` | Rows you collected earlier. | a single table |
+| `tp.from_rows(rows, schema=None)` | Rows you collected earlier. Pass `schema=` to keep grain and record metadata. | a single table |
 
-`tp.read.dspy` and `tp.read.chatgpt` are planned and raise `NotImplementedError` for now.
+### `tp.Source`
+
+The base class for custom sources. Implement `tables() -> dict[str, tp.Schema]` and
+`async def events(table: str)` yielding `tp.RowAdded` and `tp.Closed`. Set `levels = (...)` and
+`bounded = False` for live sources. See [Write your own source](/guides/sources#write-your-own-source).
 
 ## Table
 
@@ -107,7 +111,7 @@ how reduce inputs bind.
 
 | Method | |
 |---|---|
-| `optimize(labels, metric, budget=60, val_frac=0.3, seed=0, reflection_lm=None)` | Tunes this LM step's instructions with GEPA. See [Optimization](/cookbooks/optimize). |
+| `optimize(labels, metric, budget=60, val_frac=0.3, seed=0, reflection_lm=None)` | Tunes this LM step's instructions with GEPA. See [Optimization](/guides/optimize). |
 | `instructions` | The step's current instructions. |
 | `rerun(edit)` | The table as if some upstream rows had been different. |
 
@@ -121,7 +125,17 @@ how reduce inputs bind.
 | `row.inputs()` | The rows this one was built from (needs `collect(lineage=True)`). |
 | `row.to_dict()` | Columns and key levels as a dict. |
 
-`tp.rows_to_pandas(rows)` turns a list of rows into a DataFrame.
+`tp.rows_to_pandas(rows)` turns a list of rows into a DataFrame. `tp.__version__` holds the installed version string.
+
+### Events
+
+Both `table.events()` and `client.listen(...)` yield these event types:
+
+| Event | Fields | Meaning |
+|---|---|---|
+| `tp.RowAdded` | `row` | A new row arrived. |
+| `tp.RowUpdated` | `row` | A newer version of an existing row arrived (provisional or final). |
+| `tp.Closed` | `prefix` | No more rows will arrive under this key prefix (e.g. a trial or trace finished). |
 
 ## Server
 
@@ -138,12 +152,12 @@ A client for a server started with [`tracepress serve`](/reference/cli). `token`
 | `register(name, pipeline, sinks=())` | Runs a pipeline on the server continuously, writing to `sinks` if given. Registering a name again replaces it. |
 | `unregister(name)` | Stops and removes a pipeline. |
 | `pipelines()` | Registered pipelines with their status, rows so far and, per sink, rows written and errors. |
-| `listen(name, from_start=False)` | Async iterator over a pipeline's events, each with `kind` (`"added"`, `"updated"` or `"closed"`) and `row`. |
+| `listen(name, from_start=False)` | Async iterator over a pipeline's events (`tp.RowAdded`, `tp.RowUpdated`, `tp.Closed`), matching `table.events()`. |
 
 ## Sinks
 
 Where a pipeline's rows go: `table.to(sink)`, or `client.register(..., sinks=[sink])`. See
-[Send results to Grafana](/cookbooks/export).
+[Sinks](/guides/sinks).
 
 ### `tp.sinks.otlp(endpoint=None, *, headers=None, name=None, score=None, label=None, explanation=None, signals=("traces", "logs"), updates=False)`
 
@@ -166,12 +180,13 @@ Rows keyed by an OpenTelemetry trace id join that trace, under the row's `span_i
 
 The base class for your own sinks. Implement `async write(rows)`. You can also override
 `async open(schema, pipeline)`, `async closed(prefix)` and `async close()`. Set
-`finals_only = False` to receive provisional rows too, and upsert them by `row.key`.
+`finals_only = False` to receive provisional rows too (upserting by `row.key`), and
+`batch_size = 1` for immediate alerting sinks (default `100`).
 
 ## Built-in pipelines
 
 `tp.pipelines.harbor` has the Terminal-Bench failure taxonomies. See
-[Built-in pipelines](/pipelines).
+[Built-in pipelines](/cookbooks/taxonomies).
 
 ## Next steps
 

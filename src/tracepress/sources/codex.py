@@ -17,17 +17,15 @@ import re
 from pathlib import Path
 from typing import Any
 
-from .atif import IMAGE_PLACEHOLDER
+from .base import IMAGE_PLACEHOLDER, duration_s, find_files, parse_arguments
 from .sessions import (
     Parsed,
-    SessionAdapter,
     SessionFile,
-    find_files,
+    SessionSource,
     first_prompt,
     join,
     new_step,
     read_lines,
-    seconds,
     select,
 )
 
@@ -95,16 +93,6 @@ def _text(content: Any) -> str | None:
     return "\n".join(parts) or None
 
 
-def _arguments(value: Any) -> Any:
-    if isinstance(value, str):
-        try:
-            parsed = json.loads(value)
-        except json.JSONDecodeError:
-            return {"input": value}
-        return parsed if isinstance(parsed, dict) else {"input": parsed}
-    return value
-
-
 def _output(value: Any) -> tuple[str | None, bool | None]:
     """A tool output's text, and whether it failed when the output says so."""
     if isinstance(value, dict):
@@ -123,7 +111,7 @@ def _output(value: Any) -> tuple[str | None, bool | None]:
     return value, (int(match.group(1)) != 0) if match else None
 
 
-class CodexAdapter(SessionAdapter):
+class CodexSource(SessionSource):
     """Codex CLI sessions. Levels: project > session > step (> call)."""
 
     session_columns = SESSION_COLUMNS
@@ -173,7 +161,7 @@ class CodexAdapter(SessionAdapter):
                 "originator": meta.get("originator"),
                 "started_at": started,
                 "finished_at": finished,
-                "duration_s": seconds(started, finished),
+                "duration_s": duration_s(started, finished),
                 "n_steps": len(steps),
                 "n_tool_errors": sum(1 for c in calls.values() if c["is_error"]),
                 "input_tokens": usage.get("input_tokens"),
@@ -231,7 +219,7 @@ class CodexAdapter(SessionAdapter):
             elif kind == "web_search_call":
                 arguments = item.get("action") or {}
             else:
-                arguments = _arguments(item.get("arguments", item.get("input")))
+                arguments = parse_arguments(item.get("arguments", item.get("input")))
             call = {
                 "id": item.get("call_id") or item.get("id"),
                 "name": item.get("name") or kind.removesuffix("_call"),
@@ -266,7 +254,7 @@ def _head(path: Path) -> tuple[str | None, str | None]:
     return cwd, session
 
 
-def read_codex(path: str | Path | None = None, project: str | None = None, limit: int | None = None) -> CodexAdapter:
+def read_codex(path: str | Path | None = None, project: str | None = None, limit: int | None = None) -> CodexSource:
     """Codex CLI sessions.
 
     `path` is `~/.codex/sessions` by default (or `$CODEX_HOME/sessions`); it can also be one
@@ -284,4 +272,4 @@ def read_codex(path: str | Path | None = None, project: str | None = None, limit
     found = select(found, project, limit)
     if not found:
         raise FileNotFoundError(f"no Codex sessions found at {root}")
-    return CodexAdapter(found)
+    return CodexSource(found)

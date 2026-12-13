@@ -3,7 +3,7 @@ import json
 import pytest
 
 import tracepress as tp
-from tracepress.adapters.atif import IMAGE_PLACEHOLDER
+from tracepress.sources.base import IMAGE_PLACEHOLDER
 
 
 def _write(path, lines, torn=False):
@@ -333,3 +333,17 @@ def test_claude_code_forked_session(claude_dir):
     steps = [s for s in kept.table("steps").collect() if s.session == "s4"]
     assert [s.inherited for s in steps] == [True] * 5 + [False] * 3
     assert {r.session: r.n_steps for r in kept.table("sessions").collect()}["s4"] == 8
+
+
+def test_session_join_parses_each_file_once(claude_dir, monkeypatch):
+    src = tp.read.claude_code(claude_dir, project="app")
+    parsed = []
+    orig = src.parse
+
+    def counting(file):
+        parsed.append(file.path)
+        return orig(file)
+
+    monkeypatch.setattr(src, "parse", counting)
+    rows = src.steps.join(src.sessions, on="session").collect()
+    assert rows and len(parsed) == len(set(parsed))

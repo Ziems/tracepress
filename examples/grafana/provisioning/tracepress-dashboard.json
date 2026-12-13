@@ -69,7 +69,7 @@
     {
       "title": "TracePress sinks docs",
       "type": "link",
-      "url": "https://docs.tracepress.ai/cookbooks/export",
+      "url": "https://docs.tracepress.ai/cookbooks/grafana",
       "targetBlank": true,
       "icon": "doc"
     }

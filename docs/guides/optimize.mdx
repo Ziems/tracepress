@@ -20,13 +20,17 @@ print(detector.instructions)                          # the tuned prompt
   (or `trial` and `step` for a step-level table), plus the right answer.
 - **`metric`** is an output column to match exactly (strings case-insensitively), or a function
   `fn(row, label)` returning a score, or `(score, feedback)` so GEPA knows what went wrong.
+- **`reflection_lm`** sets the model GEPA uses to inspect misses and propose new instructions
+  (defaults to the configured LM). Pairing a stronger reflector with a cheap pipeline model such
+  as `openrouter:openai/gpt-6-luna` or `typesafe:jev-latest` often pays off.
 - **`budget`** caps how many example runs GEPA makes (default 60). `val_frac` (default 0.3) is
   the share of labels held out to score before and after.
 
-The result is the same step with the best instructions found. Only that step reruns for each
-candidate prompt; its input rows are read once. `.optimize_report` has train and held-out
-scores before and after, the candidates, and the LM calls and cost of running the step
-(reflection calls aren't counted).
+Works on any LM step (`lm_map`, `lm_filter`, `lm_extract`, `lm_reduce`, `lm_fold`). Only that step
+reruns for each candidate prompt; its input rows are read once, and GEPA reflects on each example's
+inputs, generated outputs, and feedback. `.optimize_report` records train and held-out scores
+before and after, the candidates kept, and the LM calls and cost of running the step (reflection
+calls aren't counted).
 
 ## Example: classify steps
 
@@ -47,7 +51,7 @@ an edit.
 ## Next steps
 
 <CardGroup cols={2}>
-  <Card title="Choose a model" icon="microchip" href="/models">
+  <Card title="Choose a model" icon="microchip" href="/guides/models">
     Pick the model the tuned step runs on.
   </Card>
   <Card title="Python SDK" icon="code" href="/reference/python">

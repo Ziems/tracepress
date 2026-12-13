@@ -15,9 +15,9 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from . import runtime, telemetry
-from .adapters.base import RowsAdapter
 from .lm import resolve_lm
-from .rows import Row
+from .rows import Row, plain_values
+from .sources.base import RowsSource
 
 if TYPE_CHECKING:
     from gepa.proposer.reflective_mutation.base import LanguageModel
@@ -105,7 +105,7 @@ class LabeledTask:
     def evaluate(self, instructions: str, examples: list[int]) -> list[Scored]:
         self.tried.add(instructions)
         rows = [r for i in examples for r in self.inputs[i]]
-        source = RowsAdapter(rows, self.parent_schema).table("rows")
+        source = RowsSource(rows, self.parent_schema).table("rows")
         out = runtime.run([self.spec.remake(source, instructions)._node], self.max_concurrency)[0]
         stats = runtime.last_run
         assert stats is not None
@@ -113,28 +113,36 @@ class LabeledTask:
         self.calls += sum(1 for _, prompt, completion, ok in stats.call_log if ok and (prompt or completion))
         self.cost += stats.cost_usd
         got = {self.key(r): r for r in out}
-        return [self.score(got.get(self.label_key(self.labels[i])), self.labels[i]) for i in examples]
+        return [self.score(got.get(self.label_key(self.labels[i])), self.labels[i], self.inputs[i]) for i in examples]
 
-    def score(self, row: Row | None, label: dict[str, Any]) -> Scored:
+    def score(self, row: Row | None, label: dict[str, Any], input_rows: list[Row]) -> Scored:
         output = {k: row.get(k, None) for k in self.spec.outputs} if row is not None else None
+        inputs = _example_inputs(input_rows)
         if not isinstance(self.metric, str):
             result = self.metric(row, label)
             score, feedback = result if isinstance(result, tuple) else (result, "")
-            return Scored(float(score), output, feedback or f"Scored {float(score):.2f}.")
+            return Scored(float(score), output, feedback or f"Scored {float(score):.2f}.", inputs)
         want = label[self.metric]
         if row is None:
-            return Scored(0.0, None, f"The step produced no output; expected {self.metric}={want!r}.")
+            return Scored(0.0, None, f"The step produced no output; expected {self.metric}={want!r}.", inputs)
         have = row.get(self.metric, None)
         ok = _same(have, want)
         return Scored(
             1.0 if ok else 0.0,
             output,
             f"Correct: {self.metric}={want!r}." if ok else f"Expected {self.metric}={want!r}, got {have!r}.",
+            inputs,
         )
 
     def mean(self, instructions: str, examples: list[int]) -> float:
         scored = self.evaluate(instructions, examples) if examples else []
         return sum(s.score for s in scored) / len(scored) if scored else 0.0
+
+
+def _example_inputs(rows: list[Row]) -> dict[str, Any]:
+    if len(rows) == 1:
+        return plain_values(rows[0].to_dict())
+    return {"rows": [plain_values(r.to_dict()) for r in rows]}
 
 
 def _same(have: Any, want: Any) -> bool:
@@ -163,7 +171,11 @@ class GEPAAdapter:
 
     def make_reflective_dataset(self, candidate, eval_batch, components_to_update):
         records = [
-            {"Generated Outputs": s.output if s.output is not None else "(no output)", "Feedback": s.feedback}
+            {
+                "Inputs": s.inputs,
+                "Generated Outputs": s.output if s.output is not None else "(no output)",
+                "Feedback": s.feedback,
+            }
             for s in eval_batch.trajectories
         ]
         return {COMPONENT: records}

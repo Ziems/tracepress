@@ -14,17 +14,17 @@ its root span has arrived and nothing new has come for `settle` seconds, or afte
 from __future__ import annotations
 
 import asyncio
-import gzip
 import json
 import struct
 import time
-import zlib
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 
+from aiohttp import web
+
 from ..rows import Closed, Event
 from ..schema import Schema
-from .base import Adapter
+from .base import Source
 from .otel import Span, TraceSteps, otel_tables, spans_from_otlp, step_events, trace_events
 
 # ---------------------------------------------------------------------------- protobuf
@@ -152,68 +152,7 @@ def decode_traces_request(buf: bytes) -> dict:
     return {"resourceSpans": resource_spans}
 
 
-# ---------------------------------------------------------------------------- HTTP
-
-
-async def _read_body(reader: asyncio.StreamReader, headers: dict[str, str]) -> bytes:
-    """The request body, sized by Content-Length or sent in chunks (`Transfer-Encoding: chunked`)."""
-    if "chunked" not in headers.get("transfer-encoding", "").lower():
-        return await reader.readexactly(int(headers.get("content-length") or 0))
-    chunks = []
-    while size := int((await reader.readline()).split(b";")[0], 16):
-        chunks.append(await reader.readexactly(size))
-        await reader.readexactly(2)  # the CRLF after each chunk
-    while (await reader.readline()) not in (b"\r\n", b"\n", b""):
-        pass  # trailer fields, unused
-    return b"".join(chunks)
-
-
-async def _serve_http(reader: asyncio.StreamReader, writer: asyncio.StreamWriter, on_spans) -> None:
-    """A minimal HTTP/1.1 server for `POST /v1/traces`, with keep-alive."""
-    try:
-        while True:
-            request = await reader.readline()
-            if not request:
-                return
-            method, path, *_ = request.decode("latin-1").split()
-            headers = {}
-            while (line := await reader.readline()) not in (b"\r\n", b"\n", b""):
-                name, _, value = line.decode("latin-1").partition(":")
-                headers[name.strip().lower()] = value.strip()
-            body = await _read_body(reader, headers)
-            status, content_type, reply = 200, headers.get("content-type", "application/x-protobuf"), b""
-            if method != "POST" or path.split("?")[0].rstrip("/") != "/v1/traces":
-                status, reply = 404, b"not found"
-            else:
-                try:
-                    encoding = headers.get("content-encoding", "")
-                    if encoding == "gzip":
-                        body = gzip.decompress(body)
-                    elif encoding == "deflate":
-                        body = zlib.decompress(body)
-                    if "json" in content_type:
-                        data, reply = json.loads(body or b"{}"), b"{}"
-                    else:
-                        data = decode_traces_request(body)
-                    on_spans(list(spans_from_otlp(data)))
-                except Exception as e:  # noqa: BLE001 - a bad request must not stop the receiver
-                    status, reply = 400, str(e).encode()
-            reason = {200: "OK", 400: "Bad Request", 404: "Not Found"}[status]
-            writer.write(
-                f"HTTP/1.1 {status} {reason}\r\nContent-Type: {content_type}\r\n"
-                f"Content-Length: {len(reply)}\r\n\r\n".encode()
-                + reply
-            )
-            await writer.drain()
-            if headers.get("connection", "").lower() == "close":
-                return
-    except (asyncio.IncompleteReadError, ConnectionError, ValueError):
-        return
-    finally:
-        writer.close()
-
-
-# ---------------------------------------------------------------------------- the live adapter
+# ---------------------------------------------------------------------------- the live source
 
 
 @dataclass
@@ -225,7 +164,7 @@ class _Trace:
     last_seen: float = 0.0
 
 
-class OTLPReceiver(Adapter):
+class OTLPSource(Source):
     """Live OpenTelemetry traces. Levels: trace > span, and trace > step (> call)."""
 
     levels = ("trace", "step")
@@ -237,10 +176,9 @@ class OTLPReceiver(Adapter):
         self.subscribers: list[tuple[str, asyncio.Queue]] = []
         self.open: dict[str, _Trace] = {}
         self.closed: dict[str, float] = {}  # trace id -> when it closed, oldest first
-        self.server: asyncio.AbstractServer | None = None
+        self.server: web.AppRunner | None = None
         self._listening: asyncio.Future | None = None  # None when stopped; shared while starting
         self._sweeper: asyncio.Task | None = None
-        self._clients: set[asyncio.StreamWriter] = set()
 
     def tables(self) -> dict[str, Schema]:
         return otel_tables()
@@ -256,16 +194,32 @@ class OTLPReceiver(Adapter):
             raise
 
     async def _listen(self) -> None:
-        self.server = await asyncio.start_server(self._client, self.host, self.port)
-        self.port = self.server.sockets[0].getsockname()[1]  # the real port, when 0 was asked for
+        app = web.Application(client_max_size=64 * 1024 * 1024)
+        app.router.add_post("/v1/traces", self._handle)
+        runner = web.AppRunner(app, shutdown_timeout=0.2)
+        await runner.setup()
+        try:
+            site = web.TCPSite(runner, self.host, self.port)
+            await site.start()
+        except OSError:
+            await runner.cleanup()
+            raise
+        self.server = runner
+        self.port = runner.addresses[0][1]  # the real port, when 0 was asked for
         self._sweeper = asyncio.create_task(self._sweep())
 
-    async def _client(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
-        self._clients.add(writer)
+    async def _handle(self, request: web.Request) -> web.Response:
+        content_type = request.headers.get("Content-Type", "application/x-protobuf")
+        body = await request.read()  # aiohttp decodes chunked transfer and gzip/deflate automatically
         try:
-            await _serve_http(reader, writer, self.receive)
-        finally:
-            self._clients.discard(writer)
+            if "json" in content_type:
+                data, reply = json.loads(body or b"{}"), b"{}"
+            else:
+                data, reply = decode_traces_request(body), b""
+            self.receive(list(spans_from_otlp(data)))
+        except Exception as e:  # noqa: BLE001 - a bad request must not stop the receiver
+            return web.Response(status=400, body=str(e).encode(), content_type=content_type)
+        return web.Response(status=200, body=reply, content_type=content_type)
 
     async def stop(self) -> None:
         listening, self._listening = self._listening, None
@@ -274,10 +228,7 @@ class OTLPReceiver(Adapter):
         if self._sweeper:
             self._sweeper.cancel()
         if self.server:
-            self.server.close()
-            for writer in list(self._clients):  # exporters keep connections open, and closing waits for them
-                writer.close()
-            await self.server.wait_closed()
+            await self.server.cleanup()
         self.server = self._sweeper = None
 
     def _send(self, events_for) -> None:
@@ -345,10 +296,10 @@ class OTLPReceiver(Adapter):
                 await self.stop()
 
 
-def otlp(port: int = 4318, host: str = "127.0.0.1", settle: float = 2.0, idle_timeout: float = 300.0) -> OTLPReceiver:
+def otlp(port: int = 4318, host: str = "127.0.0.1", settle: float = 2.0, idle_timeout: float = 300.0) -> OTLPSource:
     """Receive traces live over OTLP/HTTP on `host:port` (path `/v1/traces`).
 
     It listens once a pipeline over it starts. A trace is done `settle` seconds after its
     root span arrives, or after `idle_timeout` seconds with no new spans.
     """
-    return OTLPReceiver(host, port, settle, idle_timeout)
+    return OTLPSource(host, port, settle, idle_timeout)

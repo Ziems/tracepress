@@ -36,10 +36,11 @@ against 9 failure modes in three classes:
 3. Each mode gets its own judge, as in the paper. The judge follows that mode's rubric, made
    of a decision procedure and exclusions.
 
-**Output:** one row per (trial, mode), with `failure_mode`, `mode_class`, `matched`,
-`rationale` (citing step numbers) and `transcript`. `trajectory_labels_wide(rows)` turns that
-into one dict per trial, with a `<mode>` flag per mode and an `execution` / `coherence` /
-`verification` flag that's true if any of that class's modes matched.
+**Output:** one row per (trial, mode) keyed `dataset > task > trial > mode`, with `model`,
+`reward`, `failure_mode`, `mode_class`, `matched`, `rationale` (citing step numbers) and
+`transcript`. `trajectory_labels_wide(rows)` turns that into one dict per trial, with `model`,
+`reward`, a `<mode>` flag per mode and an `execution` / `coherence` / `verification` flag that's
+true if any of that class's modes matched.
 
 **Cost:** one call per agent step, plus 9 per trial.
 
@@ -80,4 +81,4 @@ tables.
 ## Next steps
 
 - [Why did my runs fail?](/cookbooks/failure-modes): free-form failure modes instead of a fixed taxonomy.
-- [Load traces](/cookbooks/sources): reading Harbor jobs and ATIF trajectories.
+- [Load traces](/guides/sources): reading Harbor jobs and ATIF trajectories.

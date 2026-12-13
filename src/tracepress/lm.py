@@ -176,16 +176,6 @@ class LM(dspy.LM):
         vars(self)["_tp_label"] = label
 
 
-def make_lm(spec: str) -> dspy.LM:
-    """Build an LM from a model string.
-
-    `provider:model` routes through a known gateway: `openrouter:openai/gpt-6-luna`,
-    `portkey:<provider slug>/<model>`, or `typesafe:jev-latest` (decision outputs only).
-    Anything else is passed through as is (`anthropic/claude-...`, `ollama_chat/llama3:8b`).
-    """
-    return LM(spec)
-
-
 def _public_model(model: str) -> str:
     """Fine-tuned model ids (`ft:base:org::id`) name an org; keep only the base model."""
     parts = model.split("/")
@@ -219,7 +209,7 @@ def resolve_lm(lm: str | dspy.LM | None) -> dspy.LM:
     if not isinstance(lm, str):  # a dspy.LM or another dspy.BaseLM
         return lm
     if lm not in _lm_cache:
-        _lm_cache[lm] = make_lm(lm)
+        _lm_cache[lm] = LM(lm)
     return _lm_cache[lm]
 
 
@@ -230,7 +220,7 @@ def call_cost(model: str, prompt_tokens: int, completion_tokens: int) -> float |
     price = _config.prices.get(model) or _table_price(model)
     if price is None:
         return None
-    return (prompt_tokens * price[0] + completion_tokens * price[1]) / 1e6 or None
+    return (prompt_tokens * price[0] + completion_tokens * price[1]) / 1e6
 
 
 def _table_price(model: str) -> tuple[float, float] | None:

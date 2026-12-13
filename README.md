@@ -24,10 +24,10 @@ The same pipeline runs on a finished batch or a live stream, and it's built on [
 :fire: *News* :fire:
 
 - [Dec 2026] **Live Agent Monitoring in a Dashboard**: five coding agents on Terminal-Bench, monitored in Grafana as they run: [**live demo**](https://dashboard-demo.tracepress.ai) · [**code**](https://github.com/Ziems/tp-live-agent-monitoring)
-- [Dec 2026] **Sinks: send results to Grafana, Langfuse or any OpenTelemetry backend**, next to the traces they're about: [**docs**](https://docs.tracepress.ai/cookbooks/export)
+- [Dec 2026] **Sinks: send results to Grafana, Langfuse or any OpenTelemetry backend**, next to the traces they're about: [**docs**](https://docs.tracepress.ai/guides/sinks)
 - [Nov 2026] **Lineage, cached reruns, GEPA prompt tuning and `tracepress serve`**: [**docs**](https://docs.tracepress.ai/quickstart#drill-down-and-rerun)
-- [Oct 2026] **TypeSafe's Jev is supported**: matches GPT-6-luna on Who&When Pro at about a third of the cost: [**docs**](https://docs.tracepress.ai/models#jev)
-- [Oct 2026] **Terminal-Bench 2.0 failure taxonomies built in**: [**docs**](https://docs.tracepress.ai/pipelines)
+- [Oct 2026] **TypeSafe's Jev is supported**: matches GPT-6-luna on Who&When Pro at about a third of the cost: [**docs**](https://docs.tracepress.ai/guides/models#jev)
+- [Oct 2026] **Terminal-Bench 2.0 failure taxonomies built in**: [**docs**](https://docs.tracepress.ai/cookbooks/taxonomies)
 - [Oct 2026] **Hierarchical Map Reduce for Trace Science**: [**blog**](https://noahziems.com/trace-science)
 
 ## Overview
@@ -40,8 +40,8 @@ TracePress **makes trace analysis a few lines of code**
 TracePress **runs the same pipeline on a batch or a live stream**
 - Replay finished runs as a stream with `tp.replay`
 - Receive traces live from any OTLP exporter with `tp.watch.otlp()`
-- Keep pipelines running on a server with [`tracepress serve`](https://docs.tracepress.ai/cookbooks/live#keep-pipelines-running-on-a-server)
-- Send results to Grafana, Langfuse or any OpenTelemetry backend with [`tp.sinks.otlp()`](https://docs.tracepress.ai/cookbooks/export)
+- Keep pipelines running on a server with [`tracepress serve`](https://docs.tracepress.ai/guides/live#keep-pipelines-running-on-a-server)
+- Send results to Grafana, Langfuse or any OpenTelemetry backend with [`tp.sinks.otlp()`](https://docs.tracepress.ai/guides/sinks)
 
 TracePress **traces every answer back**
 - Drill from any summary down to the exact steps behind it
@@ -49,7 +49,7 @@ TracePress **traces every answer back**
 - Tune a step's prompt against your labels with GEPA
 
 TracePress **is cheap where it can be**
-- [Jev](https://docs.tracepress.ai/models#jev) for yes/no, pick-one and score stages
+- [Jev](https://docs.tracepress.ai/guides/models#jev) for yes/no, pick-one and score stages
 - Reruns come from the cache, so you only pay for prompts that changed
 - Every run reports its LM calls, tokens and cost
 
@@ -80,7 +80,7 @@ from files or live. **Models:** OpenRouter, Portkey, TypeSafe's Jev, locally hos
 ## Getting started
 
 [Install TracePress and run your first pipeline](https://docs.tracepress.ai/quickstart) in a few
-minutes, then [point it at your own traces](https://docs.tracepress.ai/cookbooks/sources).
+minutes, then [point it at your own traces](https://docs.tracepress.ai/guides/sources).
 
 ## TracePress in 1 minute
 
@@ -139,7 +139,7 @@ on your own Harbor job, such as one from
 | Task | Examples |
 |---|---|
 | Failure analysis | [Failure modes per task](https://github.com/Ziems/tracepress/blob/main/examples/failure_modes.py), [Terminal-Bench taxonomies](https://github.com/Ziems/tracepress/blob/main/examples/harbor_taxonomy.py) |
-| Live monitoring | [Running notes per trial](https://github.com/Ziems/tracepress/blob/main/examples/live_monitor.py), [Pipelines on a server](https://docs.tracepress.ai/cookbooks/live#keep-pipelines-running-on-a-server) |
+| Live monitoring | [Running notes per trial](https://github.com/Ziems/tracepress/blob/main/examples/live_monitor.py), [Pipelines on a server](https://docs.tracepress.ai/guides/live#keep-pipelines-running-on-a-server) |
 | Prompt tuning | [GEPA on step kinds](https://github.com/Ziems/tracepress/blob/main/examples/optimize_step_kinds.py) |
 | Walkthrough | [A whole analysis, saved with its outputs](https://github.com/Ziems/tracepress/blob/main/examples/explore_results.ipynb) |
 
@@ -155,26 +155,28 @@ Bugs, feature requests and questions are all welcome as
 
 ## Contributing
 
-Pull requests are welcome, especially adapters for new trace formats. The
-`tracepress-add-adapter` skill walks a coding agent through writing one. For development:
+Bug reports, fixes, and new trace sources or sinks are welcome—the `tracepress-add-source` and
+`tracepress-add-sink` skills walk a coding agent through adding one. See
+[CONTRIBUTING.md](https://github.com/Ziems/tracepress/blob/main/CONTRIBUTING.md) to set up and
+open a pull request.
 
 ```bash
 uv sync
 uv run pytest
 ```
 
-## Contributing
-
-Bug reports, fixes and new adapters are welcome. See
-[CONTRIBUTING.md](https://github.com/Ziems/tracepress/blob/main/CONTRIBUTING.md) to set up and
-open a pull request.
-
 ## Acknowledgements
 
-This project is inspired by similar work applying map reduce to agent traces.
+This project is inspired by similar work applying semantic operators and map/reduce to data and
+agent traces:
 
 - [LOTUS](https://github.com/lotus-data/lotus) by Liana Patel et al., whose semantic operators
   (LLM-based map, reduce and filter) run semantic operations over pandas DataFrames.
+- [DocETL](https://github.com/ucbepic/docetl) by Shreya Shankar, Tristan Chambers, Tarak Shah,
+  Aditya G. Parameswaran and Eugene Wu (*DocETL: Agentic Query Rewriting and Evaluation for Complex
+  Document Processing*, VLDB 2025, [arXiv:2410.12189](https://arxiv.org/abs/2410.12189)).
+- [Quail](https://github.com/fsdatalab/quail) by the Full Stack Data Lab at Carnegie Mellon
+  University, an open-source inference engine for AI functions in SQL.
 - [Harbor](https://github.com/harbor-framework/harbor), whose `harbor jobs summarize` command
   summarizes agent trajectories from evaluation runs.
 

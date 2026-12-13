@@ -71,4 +71,4 @@ To see exactly what would be sent, without sending anything, set
 ## Next steps
 
 - [Quickstart](/quickstart): run your first pipeline.
-- [Models](/models): see what runs cost with `tp.last_run()`.
+- [Models](/guides/models): see what runs cost with `tp.last_run()`.

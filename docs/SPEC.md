@@ -147,9 +147,9 @@ results are combined with the merge signature.
   (at least its deepest level) plus the answer. `metric` is an output column matched exactly
   (strings case-insensitively), or `fn(row, label) -> score | (score, feedback)`.
 - The step's input rows are collected once. Each candidate runs only the rebuilt step over the
-  labeled examples GEPA picks, through a `RowsAdapter` that keeps the input table's schema (so
-  group constants and whole-row inputs bind as before). GEPA reflects on feedback such as
-  "Expected doom_loop=True, got False". The result is the same step with the best
+  labeled examples GEPA picks, through a `RowsSource` that keeps the input table's schema (so
+  group constants and whole-row inputs bind as before). GEPA reflects on inputs, outputs and
+  feedback such as "Expected doom_loop=True, got False". The result is the same step with the best
   instructions, plus `.optimize_report` (train and held-out scores before and after, candidates,
   LM calls and cost of running the step; reflection calls aren't counted). GEPA's progress goes
   to the `tracepress` logger at debug level.
@@ -157,16 +157,16 @@ results are combined with the merge signature.
 ### Server (`tracepress serve`, `tp.connect`)
 
 - One process holds a `Hub`: per table, the events pushed so far (`--retain` caps them) and
-  subscribers. A `ServerSource` adapter (live, unbounded) reads it: history first, then new events.
-- Clients declare tables (pickled `Schema`s; `client.stream(adapter)` does it), push events as
-  JSON (`client.push`, or `client.stream` from any adapter in a background thread), and build
+  subscribers. A `ServerSource` (live, unbounded) reads it: history first, then new events.
+- Clients declare tables (JSON `Schema`s; `client.stream(source)` does it), push events as
+  JSON (`client.push`, or `client.stream` from any source in a background thread), and build
   pipelines on `client.source`, a `RemoteSource` with the server's tables and no rows (collecting
   it locally raises).
 - `client.register(name=, pipeline=)` cloudpickles the plan's `Node` graph. The server swaps
   every `RemoteSource` source node for its `ServerSource` and runs the plan with
   `runtime.stream_events` as a background task; re-registering a name replaces it. Rows and
   closes go to listeners as JSON over a websocket (`client.listen(name, from_start=False)`
-  yields `ServerEvent(kind, row, prefix)`); `from_start` sends the newest version of each row so
+  yields `RowAdded | RowUpdated | Closed`, matching `table.events()`); `from_start` sends the newest version of each row so
   far first. Unregistering, or the pipeline stopping, ends listeners' streams; a client hanging
   up ends its own listener at once, even while the pipeline is idle.
 - LM defaults come from the server (`--lm`, its environment and `.env`). Registering runs
@@ -184,14 +184,14 @@ Built and tested: the plan/runtime/event engine; `map`, `filter`, `select`, `exp
 `group_by(...).reduce` (Python), `lm_map`, `lm_filter`, `lm_extract`, `lm_reduce` (with
 tree merge and `emit="update"` / `tp.every(n)`), `lm_fold`; `collect` / `acollect` /
 `to_pandas` / `tp.collect(*tables)` / `table.events()` / `from_rows` / `from_pandas`;
-ATIF, Harbor, Claude Code, Codex and OpenTelemetry adapters; the live OTLP receiver
-(`tp.watch.otlp`); placeholder adapters; `tp.replay`.
+ATIF, Harbor, Claude Code, Codex and OpenTelemetry sources; the live OTLP receiver
+(`tp.watch.otlp`); `tp.replay`; OTLP sinks (`tp.sinks.otlp`).
 
 Batch-vs-replay equivalence (same keys and values) holds in the tests for reduces, folds
 and provisional reduces under every fault setting. On the real Harbor sample (6 tasks,
 546 LM calls) the replayed output is byte-identical to the batch output.
 
-Not yet: sinks / `.start()`, time-based `tp.every("30s")`, user overrides for merge/fold
+Not yet: `.start()`, time-based `tp.every("30s")`, user overrides for merge/fold
 signatures, backpressure (queues are unbounded), retractions.
 
 Streaming findings:
@@ -256,25 +256,24 @@ Decisions made while building:
 - **Errors:** LM operators default to `on_error="skip"` (logged and counted in
   `tp.last_run()`); `on_error="raise"` fails the run.
 
-## Sources / adapters
+## Sources
 
-Adapters convert source formats into the canonical trace schema and emit events.
+Sources convert trace formats into the canonical trace schema and emit events.
 
 - Many sources should eventually be supported (Harbor, generic agent traces, OpenTelemetry,
-  webhooks, an in-process `tp.log_step(...)` hook, ...). Only Harbor and generic agent
-  traces are needed initially.
-- **Group closure is the adapter's job.** For now the source says when a group is
-  complete (e.g. a Harbor adapter knows the expected trial count from the job config).
-  A dedicated Harbor adapter should make loading traces easy and emit closures correctly.
+  webhooks, an in-process `tp.log_step(...)` hook, ...).
+- **Group closure is the source's job.** For now the source says when a group is
+  complete (e.g. a Harbor source knows the expected trial count from the job config).
+  A dedicated Harbor source makes loading traces easy and emits closures correctly.
 - **OPEN:** fallback for traces that die without finishing (idle timeout?).
 
-### Adapter interface
+### Source interface
 
-Every adapter implements the same small interface, so the engine never special-cases a format:
+Every source implements the same small interface, so the engine never special-cases a format:
 
 ```python
-class Adapter(Protocol):
-    levels: list[str]  # hierarchy, e.g. ["dataset", "task", "trial", "step"]
+class Source(ABC):
+    levels: tuple[str, ...]  # hierarchy, e.g. ("dataset", "task", "trial", "step")
 
     def tables(self) -> dict[str, Schema]: ...  # named tables and their schemas
     def events(self, table: str) -> AsyncIterator[Event]: ...  # RowAdded / Closed
@@ -284,12 +283,9 @@ class Adapter(Protocol):
 
 Readers live under `tp.read.*` (bounded) and `tp.watch.*` (live).
 
-### Planned adapters
+### Supported & planned sources
 
-Placeholders exist so no single format shapes the design. Unimplemented adapters raise
-`NotImplementedError` naming the format.
-
-| Adapter | Source | Likely hierarchy | Status |
+| Reader | Source | Hierarchy | Status |
 |---|---|---|---|
 | `tp.read.atif` | ATIF trajectories | trajectory > step | v1 |
 | `tp.read.harbor` | Harbor job / trials dir | dataset > task > trial > step | v1 |
@@ -297,16 +293,16 @@ Placeholders exist so no single format shapes the design. Unimplemented adapters
 | `tp.read.codex` | Codex CLI rollout `.jsonl` | project > session > step | v1 |
 | `tp.read.otel` | OpenTelemetry spans (GenAI, OpenInference, OpenLLMetry) as OTLP JSON | trace > span, trace > step | v1 |
 | `tp.watch.otlp` | Live OTLP/HTTP receiver (protobuf or JSON) | trace > span, trace > step | v1 |
-| `tp.read.dspy` | DSPy program traces | run > module call (nested) > LM call | placeholder |
-| `tp.read.chatgpt` | ChatGPT conversation exports | conversation > message (branching tree) | placeholder |
+| `tp.read.dspy` | DSPy program traces | run > module call (nested) > LM call | planned |
+| `tp.read.chatgpt` | ChatGPT conversation exports | conversation > message (branching tree) | planned |
 
 OpenTelemetry and ChatGPT exports are trees of variable depth, not fixed levels. The
-OpenTelemetry adapter keeps the tree flat (a `spans` table with `parent_span_id` and
+OpenTelemetry source keeps the tree flat (a `spans` table with `parent_span_id` and
 `depth`, keyed by start order) and derives a `steps` table in the shared step convention
 from the LLM and tool spans. Whether deeper trees need keys of their own (e.g. a nested
 agent as a level) is still **OPEN**.
 
-### ATIF and Harbor adapters
+### ATIF and Harbor sources
 
 Based on the example job in `example_harbor_jobs/trials/` (gitignored).
 
@@ -339,21 +335,21 @@ Streaming:
 - `trajectory.json` appears to be written once, when the agent finishes, so live step-level
   streaming would need per-agent log tailing (e.g. Claude Code session `.jsonl`). Later.
 
-### Adapters define the tables
+### Sources define the tables
 
 There is no universal "trial" or "step" primitive. The engine core knows only rows, keys
-and closures. Each adapter declares:
+and closures. Each source declares:
 
-- its **hierarchy levels** (e.g. Harbor: `job > task > trial > step`; a subagent-aware
+- its **hierarchy levels** (e.g. Harbor: `dataset > task > trial > step`; a subagent-aware
   harness might also expose spans with `parent_id` / depth),
 - the **named tables** it exposes (e.g. `src.table("trials")`, `src.table("steps")`), with schemas,
 - **when each group closes**.
 
-Adapters should follow a small set of optional column-name conventions (`role`, `content`,
+Sources should follow a small set of optional column-name conventions (`source`, `message`,
 `tool_calls`, `error`, `timestamp`, `reward`, ...) so pipelines port between sources where
 the data allows, but nothing in the engine depends on them.
 
-### Coding-agent session adapters
+### Coding-agent session sources
 
 `tp.read.claude_code()` and `tp.read.codex()` read the sessions those agents keep on disk
 (`~/.claude/projects`, `~/.codex/sessions` by default). Both take `project=` (a substring
@@ -381,7 +377,7 @@ Handling:
   rollout format is read too.
 - A torn last line (a session still being written) is skipped.
 
-### OpenTelemetry adapters
+### OpenTelemetry sources
 
 `tp.read.otel(path)` reads OTLP JSON (the collector's file exporter, one request per line),
 a single OTLP document, or the Python SDK's `ConsoleSpanExporter` output.
@@ -509,7 +505,7 @@ server. Stopping closes open exporter connections, which would otherwise hold it
 |---|---|---|
 | Row | `Row.final`, `Row.version` | provisional -> final; consumers keep the newest version |
 | Group | `GroupOp.groups` | open -> finishing (popped) -> emitted; `dirty` / `invalidated_at` rewind its fold |
-| OTLP trace | `_Trace`, `OTLPReceiver.closed` | open -> root seen -> closed (late spans dropped) -> forgotten after `idle_timeout` |
+| OTLP trace | `_Trace`, `OTLPSource.closed` | open -> root seen -> closed (late spans dropped) -> forgotten after `idle_timeout` |
 | Agent step | `TraceSteps` (`_open`, `_done`, `released`) | waiting on calls -> ready -> released, in order |
 | LM call | `Executor.call`, `_predict` | linear retries, then adapter fallbacks, then the bare-text answer |
 | Telemetry | `telemetry.mode()` | off / debug / on, from settings in precedence order |

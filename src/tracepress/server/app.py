@@ -24,11 +24,12 @@ from aiohttp import web
 
 from .. import lm as lm_config
 from .. import runtime, telemetry
-from ..adapters.base import Adapter
+from ..operators import supersedes
 from ..rows import Event, RowAdded, RowUpdated, sort_key
 from ..schema import Schema
 from ..sinks.base import SinkWriter
-from .protocol import decode, encode
+from ..sources.base import Source
+from .protocol import decode, decode_schema, encode, encode_schema
 
 log = logging.getLogger("tracepress")
 LOCAL_HOSTS = ("127.0.0.1", "localhost", "::1")
@@ -58,7 +59,7 @@ class Hub:
                 queue.put_nowait(event)
 
 
-class ServerSource(Adapter):
+class ServerSource(Source):
     """The hub as a live source for registered pipelines: history first, then new events."""
 
     bounded = False
@@ -93,7 +94,7 @@ def rebind(node, source: ServerSource, memo: dict | None = None):
         return memo[id(node)]
     if node.parent is None:
         op = node.make()
-        if isinstance(op, SourceOp) and isinstance(op.adapter, RemoteSource):
+        if isinstance(op, SourceOp) and isinstance(op.source, RemoteSource):
             table = op.table
             out = replace(node, make=lambda: SourceOp(source, table))
         else:
@@ -109,8 +110,9 @@ def rebind(node, source: ServerSource, memo: dict | None = None):
 class Pipeline:
     """One registered pipeline: its run, its newest rows, who's listening, and the sinks it writes to."""
 
-    def __init__(self, name: str, node, sinks: list | None = None):
+    def __init__(self, name: str, node, sinks: list | None = None, retain: int | None = None):
         self.name, self.node = name, node
+        self.retain = retain
         self.rows: dict = {}
         self.listeners: set[asyncio.Queue] = set()
         self.status, self.error = "running", None
@@ -139,8 +141,10 @@ class Pipeline:
     async def _run(self) -> None:
         async with self.writer or contextlib.nullcontext():
             async for event in runtime.stream_events(self.node):
-                if isinstance(event, (RowAdded, RowUpdated)):
+                if isinstance(event, (RowAdded, RowUpdated)) and supersedes(event.row, self.rows.get(event.row.key)):
                     self.rows[event.row.key] = event.row
+                    if self.retain is not None and len(self.rows) > self.retain:
+                        del self.rows[next(iter(self.rows))]
                 self.send(encode(event))
                 if self.writer is not None:
                     await self.writer.send(event)
@@ -181,11 +185,12 @@ def make_app(token: str | None = None, retain: int | None = None) -> web.Applica
         return web.json_response({"ok": True})
 
     async def put_tables(request):
-        hub.declare(await unpickle(request))
+        body = await request.json()
+        hub.declare({name: decode_schema(schema) for name, schema in body.items()})
         return web.json_response({"tables": sorted(hub.schemas)})
 
     async def get_tables(request):
-        return web.Response(body=pickle.dumps(hub.schemas), content_type="application/octet-stream")
+        return web.json_response({name: encode_schema(schema) for name, schema in hub.schemas.items()})
 
     async def push(request):
         body = await request.json()
@@ -211,7 +216,7 @@ def make_app(token: str | None = None, retain: int | None = None) -> web.Applica
         spec = await unpickle(request)  # runs the client's code: see the module docstring
         name = spec["name"]
         sinks = spec.get("sinks") or []
-        p = Pipeline(name, rebind(spec["node"], source), sinks)
+        p = Pipeline(name, rebind(spec["node"], source), sinks, retain=retain)
         p.task = asyncio.ensure_future(p.run())
         # Swapped in before any await, so a registration that overlaps this one replaces this one.
         old, pipelines[name] = pipelines.get(name), p

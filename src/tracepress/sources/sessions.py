@@ -1,25 +1,28 @@
 """Shared pieces for local coding-agent session logs (Claude Code, Codex).
 
-Both are one `.jsonl` file per session, so both adapters have the same shape:
+Both are one `.jsonl` file per session, so both sources have the same shape:
 project > session > step (> call), where the project is the session's working directory.
 """
 
 from __future__ import annotations
 
 import asyncio
-import glob
 import json
 from abc import abstractmethod
-from collections.abc import AsyncIterator, Callable, Iterable, Iterator
+from collections.abc import AsyncIterator, Iterable, Iterator
 from dataclasses import dataclass, field
-from datetime import datetime
 from pathlib import Path
 from typing import Any, ClassVar
 
 from ..rows import Closed, Event, Key, Row, RowAdded
 from ..schema import Schema
-from .atif import STEP_COLUMNS, STEP_RECORD, TOOL_CALL_COLUMNS
-from .base import Adapter
+from .base import (
+    STEP_COLUMNS,
+    STEP_RECORD,
+    TOOL_CALL_COLUMNS,
+    Source,
+    emit_step_events,
+)
 
 SESSION_STEP_COLUMNS = {**STEP_COLUMNS, "agent_id": str}  # agent_id: the subagent, None on the main thread
 SESSION_CALL_COLUMNS = {**TOOL_CALL_COLUMNS, "is_error": bool, "agent_id": str}
@@ -57,26 +60,6 @@ def read_lines(path: Path) -> Iterator[dict]:
                 yield data
 
 
-def seconds(start: str | None, end: str | None) -> float | None:
-    if not start or not end:
-        return None
-    parse = lambda s: datetime.fromisoformat(s.replace("Z", "+00:00"))
-    try:
-        return (parse(end) - parse(start)).total_seconds()
-    except ValueError:
-        return None
-
-
-def find_files(path: str | Path, pattern: str, skip: Callable[[Path], bool] = lambda p: False) -> list[Path]:
-    """A file, a directory searched for `pattern`, or a glob."""
-    p = Path(path).expanduser()
-    if p.is_file():
-        return [p]
-    if p.is_dir():
-        return [f for f in p.rglob(pattern) if not skip(f)]
-    return [Path(x) for x in glob.glob(str(p), recursive=True) if not skip(Path(x))]
-
-
 def select(files: list[SessionFile], project: str | None, limit: int | None) -> list[SessionFile]:
     """Keep sessions whose project contains `project`, then the `limit` most recent."""
     if project:
@@ -86,7 +69,7 @@ def select(files: list[SessionFile], project: str | None, limit: int | None) -> 
     return sorted(files, key=lambda f: (f.project, f.session))
 
 
-class SessionAdapter(Adapter):
+class SessionSource(Source):
     """One row per session, its steps, and their tool calls. Subclasses parse one session."""
 
     levels = ("project", "session", "step")
@@ -95,6 +78,8 @@ class SessionAdapter(Adapter):
 
     def __init__(self, files: list[SessionFile]):
         self.files = files
+        self._parsed: dict[Path, Parsed] = {}
+        self._inflight: dict[tuple[asyncio.AbstractEventLoop, Path], asyncio.Task[Parsed]] = {}
 
     def tables(self) -> dict[str, Schema]:
         return {
@@ -109,6 +94,21 @@ class SessionAdapter(Adapter):
     async def prepare(self) -> None:
         """Work across all sessions, done once before any of them is parsed."""
 
+    async def _load(self, file: SessionFile) -> Parsed:
+        if file.path in self._parsed:
+            return self._parsed[file.path]
+        key = (asyncio.get_running_loop(), file.path)
+        task = self._inflight.get(key)
+        if task is None:
+            task = asyncio.ensure_future(asyncio.to_thread(self.parse, file))
+            self._inflight[key] = task
+        try:
+            parsed = await asyncio.shield(task)
+        finally:
+            self._inflight.pop(key, None)
+        self._parsed[file.path] = parsed
+        return parsed
+
     async def events(self, table: str) -> AsyncIterator[Event]:
         await self.prepare()
         by_project: dict[str, list[SessionFile]] = {}
@@ -116,7 +116,7 @@ class SessionAdapter(Adapter):
             by_project.setdefault(file.project, []).append(file)
         for project, files in sorted(by_project.items()):
             for file in files:
-                parsed = await asyncio.to_thread(self.parse, file)
+                parsed = await self._load(file)
                 for event in session_events(file.key, parsed, table):
                     yield event
                 yield Closed(file.key)
@@ -127,26 +127,12 @@ def session_events(prefix: Key, parsed: Parsed, table: str) -> Iterable[Event]:
     if table == "sessions":
         yield RowAdded(Row(prefix, parsed.values))
         return
-    for i, step in enumerate(parsed.steps, start=1):
-        key = (*prefix, ("step", i))
-        if table == "steps":
-            yield RowAdded(Row(key, step))
-            continue
-        for j, call in enumerate(step["tool_calls"]):
-            yield RowAdded(
-                Row(
-                    (*key, ("call", j)),
-                    {
-                        "name": call["name"],
-                        "arguments": call["arguments"],
-                        "result": call["result"],
-                        "is_error": call.get("is_error"),
-                        "timestamp": step["timestamp"],
-                        "agent_id": step["agent_id"],
-                    },
-                )
-            )
-        yield Closed(key)
+    yield from emit_step_events(
+        prefix,
+        parsed.steps,
+        table,
+        call_extra=lambda step, call: {"is_error": call.get("is_error"), "agent_id": step["agent_id"]},
+    )
 
 
 def new_step(source: str, timestamp: str | None, agent_id: str | None = None, **values) -> dict[str, Any]:

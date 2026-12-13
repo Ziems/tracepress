@@ -19,7 +19,7 @@ import dspy
 
 from . import signatures as sigs
 from .lm import Executor, config, resolve_lm
-from .rows import Closed, Event, Key, Row, RowAdded, RowUpdated, is_prefix, sort_key
+from .rows import Closed, Event, Key, Row, RowAdded, RowUpdated, is_prefix, plain_values, sort_key
 
 log = logging.getLogger("tracepress")
 
@@ -291,8 +291,12 @@ class LMMapOp(LMRowOp):
 
 
 class LMFilterOp(LMRowOp):
+    def __init__(self, sig, **kwargs):
+        super().__init__(sig, **kwargs)
+        self.output = sigs.bool_output(sig)
+
     def handle(self, row, pred, updated):
-        if pred[sigs.bool_output(self.sig)]:
+        if pred[self.output]:
             self.emit_row(row, updated)
 
 
@@ -408,7 +412,7 @@ class GroupOp(AsyncOperator):
             g.states.append(out)
             g.dirty = j + 1
             if self.live and self.emit_every and ((j + 1) * self.batch) % self.emit_every == 0:
-                self._emit(gkey, g, self.provisional(out), final=False)
+                self._emit(gkey, g, out, final=False)
 
     async def _finish(self, gkey: Key, g: Group) -> None:
         if self.incremental:
@@ -434,9 +438,6 @@ class GroupOp(AsyncOperator):
     def empty_state(self) -> dict[str, Any]:
         return {}
 
-    def provisional(self, state: dict[str, Any]) -> dict[str, Any]:
-        return state
-
     async def finalize(self, gkey: Key, rows: list[Row], states: list[dict]) -> dict[str, Any]:
         raise NotImplementedError
 
@@ -461,36 +462,51 @@ class LMReduceOp(GroupOp):
     def __init__(
         self,
         sig,
-        key_inputs: dict[str, Any],  # scalar input (group key or group constant) -> type
+        key_names: list[str] | tuple[str, ...],  # scalar input names (group keys and group constants)
         child_columns: list[str] | None,  # None = whole records (the `rows` input)
         children_name: str,
         hier_levels,
         extra,
         lm=None,
         module: type[dspy.Module] = dspy.Predict,
-        chunk_chars: int = 120_000,
+        chunk_chars: int | None = None,
         on_error: str = "skip",
         emit_every: int | None = None,
-        constants: tuple[str, ...] = (),  # key_inputs read from the children (one value per group)
+        constants: tuple[str, ...] = (),  # key_names read from the children (one value per group)
         record: tuple[str, tuple[str, ...] | None] | None = None,  # (child level name, its columns)
     ):
         super().__init__(hier_levels, extra, on_error, emit_every)
         self.batch = emit_every or 1
-        self.key_inputs = key_inputs
+        self.key_names = tuple(key_names)
         self.constants = constants
         self.child_columns = child_columns
         self.record = record
         self.children_name = children_name
-        self.chunk_chars = chunk_chars
+        self.chunk_chars = chunk_chars or config().reduce_chunk_chars
         self.lm = resolve_lm(lm)
+        self._module_cls = module
         described = child_columns or [sigs.ROWS]
         if record is not None and record[1] is not None:
             described = [c for name in described for c in (record[1] if name == record[0] else (name,))]
-        reduce_sig = sigs.reduce_signature(sig, key_inputs, described, children_name)
+        self._reduce_sig = sigs.reduce_signature(sig, self.key_names, described, children_name)
         self.outputs_names = list(sig.output_fields)
-        self.reducer = module(reduce_sig)
-        self.merger = module(sigs.merge_signature(reduce_sig, key_inputs, children_name))
-        self.runner = module(sigs.running_reduce_signature(reduce_sig, key_inputs, children_name))
+        self.reducer = module(self._reduce_sig)
+        self._merger: dspy.Module | None = None
+        self._runner: dspy.Module | None = None
+
+    @property
+    def merger(self) -> dspy.Module:
+        if self._merger is None:
+            self._merger = self._module_cls(sigs.merge_signature(self._reduce_sig, self.key_names, self.children_name))
+        return self._merger
+
+    @property
+    def runner(self) -> dspy.Module:
+        if self._runner is None:
+            self._runner = self._module_cls(
+                sigs.running_reduce_signature(self._reduce_sig, self.key_names, self.children_name)
+            )
+        return self._runner
 
     @property
     def incremental(self) -> bool:
@@ -510,15 +526,15 @@ class LMReduceOp(GroupOp):
 
     def keys(self, gkey: Key, row: Row) -> dict[str, Any]:
         key = dict(gkey)
-        return {name: row.get(name, None) if name in self.constants else key[name] for name in self.key_inputs}
+        return {name: row.get(name, None) if name in self.constants else key[name] for name in self.key_names}
 
     async def step(self, gkey, prev, batch):
         new = {f"new_{self.children_name}": [self.child_record(r) for r in batch]}
         keys = self.keys(gkey, batch[0])
-        return await self._call(self.runner, keys, {"current": _plain(prev) if prev else None, **new})
+        return await self._call(self.runner, keys, {"current": plain_values(prev) if prev else None, **new})
 
     async def finalize(self, gkey, rows, states):
-        keys = self.keys(gkey, rows[0]) if rows else {name: None for name in self.key_inputs}
+        keys = self.keys(gkey, rows[0]) if rows else {name: None for name in self.key_names}
         children = [self.child_record(r) for r in rows]
         chunks = _chunk(children, self.chunk_chars)
         partials = await asyncio.gather(
@@ -526,7 +542,7 @@ class LMReduceOp(GroupOp):
         )
         # Tree-merge until one result remains.
         while len(partials) > 1:
-            groups = _chunk([_plain(p) for p in partials], self.chunk_chars, min_size=2)
+            groups = _chunk([plain_values(p) for p in partials], self.chunk_chars, min_size=2)
             partials = await asyncio.gather(
                 *(self._call(self.merger, keys, {"partials": g}, config().reduce_timeout) for g in groups)
             )
@@ -632,7 +648,7 @@ class JoinOp(Operator):
         self.columns = columns
         self.suffix = suffix
         self.right: dict[Any, Row] = {}  # match key -> right row
-        self.right_closed: list[Key] = []
+        self.right_closed: set[Key] = set()
         self.right_done = asyncio.Event()
         self.waiting: dict[Any, list[tuple[Row, bool]]] = {}  # match key -> rows waiting for it
         self.joined: dict[Any, dict[Key, Row]] = {}  # match key -> rows emitted, for re-emits
@@ -644,19 +660,22 @@ class JoinOp(Operator):
     def right_match(self, row: Row) -> Any:
         return row.key if self.on is None else tuple(row.get(n, None) for n in self.on)
 
+    def _is_right_closed(self, match: Key) -> bool:
+        return any(match[:i] in self.right_closed for i in range(len(match) + 1))
+
     def ready(self, match: Any) -> bool:
         if self.right_done.is_set():
             return True
         if self.on is not None:
             return False  # a column join can't know a value is missing until the right side ends
-        return match in self.right or any(is_prefix(p, match) for p in self.right_closed)
+        return match in self.right or self._is_right_closed(match)
 
     def settled(self, match: Any) -> bool:
         """Whether the right row for `match` can no longer change, so rows joined to it are done."""
         if self.right_done.is_set():
             return True
         right = self.right.get(match)
-        return (right is not None and right.final) or any(is_prefix(p, match) for p in self.right_closed)
+        return (right is not None and right.final) or (self.on is None and self._is_right_closed(match))
 
     def merge(self, row: Row) -> Row | None:
         right = self.right.get(self.left_match(row))
@@ -708,6 +727,11 @@ class JoinOp(Operator):
                     del rows[key]
                 if not rows:
                     del self.joined[match]
+            if self.on is None and len(prefix) <= self.depth:
+                # No more left rows will arrive under `prefix`, so matching right state can be forgotten.
+                for match in [k for k in self.right if is_prefix(prefix, k)]:
+                    del self.right[match]
+                self.right_closed.difference_update([p for p in self.right_closed if is_prefix(prefix, p)])
         self.held = still
 
     def flush(self) -> None:
@@ -725,32 +749,32 @@ class JoinOp(Operator):
             event = await queue.get()
             if event is END:
                 self.right_done.set()
-            elif isinstance(event, Closed):
-                self.right_closed.append(event.prefix)
-            else:
-                row = event.row
-                match = self.right_match(row)
-                current = self.right.get(match)
-                if self.on is not None and current is not None and current.key != row.key:
-                    raise ValueError(
-                        f"join: the other table has more than one row with {dict(zip(self.on, match))}, "
-                        "so a row could match several. Join on columns that identify one row."
-                    )
-                if not supersedes(row, current):
-                    continue
-                self.right[match] = row
-                if current is not None:
-                    for left in self.joined.get(match, {}).values():
-                        merged = self.merge(left)
-                        if merged is not None:
-                            self.emit_row(merged, updated=True)
-            self.flush()
-            if event is END:
+                self.flush()
                 return
-
-
-def _plain(values: dict[str, Any]) -> dict[str, Any]:
-    return {k: v.model_dump() if hasattr(v, "model_dump") else v for k, v in values.items()}
+            if isinstance(event, Closed):
+                self.right_closed.add(event.prefix)
+                self.flush()
+                continue
+            row = event.row
+            match = self.right_match(row)
+            current = self.right.get(match)
+            if self.on is not None and current is not None and current.key != row.key:
+                raise ValueError(
+                    f"join: the other table has more than one row with {dict(zip(self.on, match))}, "
+                    "so a row could match several. Join on columns that identify one row."
+                )
+            if not supersedes(row, current):
+                continue
+            self.right[match] = row
+            if current is not None:
+                for left in self.joined.get(match, {}).values():
+                    merged = self.merge(left)
+                    if merged is not None:
+                        self.emit_row(merged, updated=True)
+            if self.on is None:
+                for left, updated in self.waiting.pop(match, ()):
+                    self.send(left, updated)
+            self.release()
 
 
 def _size(item: Any) -> int:

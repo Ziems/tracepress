@@ -116,7 +116,7 @@ def test_fold_rewinds_when_a_child_arrives_late():
     """Step 2 arrives after step 3: the fold recomputes from step 2 onward."""
     rows = [Row((("trial", "t"), ("step", i)), {"text": str(i)}) for i in (1, 3, 2)]
 
-    class Unsorted(tp.adapters.base.RowsAdapter):
+    class Unsorted(tp.sources.base.RowsSource):
         async def events(self, table):
             for row in rows:  # deliberately out of order, and no closes until the end
                 yield tp.RowAdded(row)
@@ -212,7 +212,7 @@ def test_duplicates_do_not_cost_extra_lm_calls(harbor_dir):
 
 
 def test_fold_failure_stops_a_live_run():
-    class OpenStream(tp.Adapter):
+    class OpenStream(tp.Source):
         """Steps of one trial that never closes, so nothing else would end the run."""
 
         levels = ("trial", "step")

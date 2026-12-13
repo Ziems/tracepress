@@ -35,7 +35,7 @@ async def take(client, name, n, from_start=False, timeout=10.0):
 
     async def go():
         async for e in client.listen(name, from_start=from_start):
-            if e.row is not None:
+            if not isinstance(e, Closed):
                 events.append(e)
                 if len(events) == n:
                     return
@@ -281,7 +281,7 @@ def test_stream_an_adapter(server, harbor_dir):
     assert sorted(client.source.tables()) == ["steps"]
 
 
-class OneThenQuiet(tp.Adapter):
+class OneThenQuiet(tp.Source):
     """A live source that sends one step, then nothing."""
 
     bounded, levels = False, ("trace", "step")
@@ -298,3 +298,40 @@ def test_waiting_on_a_stream_that_is_still_going_raises_timeout(server):
     streaming = tp.connect(server.address).stream(OneThenQuiet(), every=0.05)
     with pytest.raises(TimeoutError):
         streaming.wait(0.5)
+
+
+def test_tables_endpoint_uses_json_not_pickle(server):
+    import json
+    import urllib.request
+
+    client = tp.connect(server.address)
+    schema = Schema(("trial", "step"), {"message": str, "reward": float}, {"reward": 1}, ("message",))
+    client.declare({"steps": schema})
+    with urllib.request.urlopen(f"http://{server.address}/tables") as resp:
+        assert "application/json" in resp.headers["Content-Type"]
+        raw = json.loads(resp.read())
+    assert raw["steps"]["levels"] == ["trial", "step"]
+    got = client.source.tables()["steps"]
+    assert got == schema
+
+
+def test_pipeline_rows_respects_retain_and_supersedes():
+    srv = serve_in_thread(retain=2)
+    try:
+        client = tp.connect(srv.address)
+        client.declare({"steps": STEPS})
+        client.register(name="echo", pipeline=client.source.steps)
+        # Push 3 distinct rows plus a stale version of step 3; retain=2 keeps only the latest 2.
+        client.push(
+            [
+                tp.RowAdded(Row((("trace", "a"), ("step", 1)), {"message": "m1"}, version=1)),
+                tp.RowAdded(Row((("trace", "a"), ("step", 2)), {"message": "m2"}, version=1)),
+                tp.RowAdded(Row((("trace", "a"), ("step", 3)), {"message": "m3-new"}, version=2)),
+                tp.RowUpdated(Row((("trace", "a"), ("step", 3)), {"message": "m3-old"}, version=1)),
+            ],
+            table="steps",
+        )
+        events = asyncio.run(take(client, "echo", 2, from_start=True))
+        assert [(e.row.step, e.row.message) for e in events] == [(2, "m2"), (3, "m3-new")]
+    finally:
+        srv.stop()

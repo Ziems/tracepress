@@ -16,7 +16,6 @@ single OTLP JSON document, or the Python SDK's `ConsoleSpanExporter` output.
 from __future__ import annotations
 
 import asyncio
-import glob
 import json
 from collections import Counter
 from collections.abc import AsyncIterator, Iterable, Iterator
@@ -27,8 +26,17 @@ from typing import Any
 
 from ..rows import Closed, Event, Key, Row, RowAdded
 from ..schema import Schema
-from .atif import IMAGE_PLACEHOLDER, STEP_COLUMNS, STEP_RECORD, TOOL_CALL_COLUMNS
-from .base import Adapter
+from .base import (
+    IMAGE_PLACEHOLDER,
+    STEP_COLUMNS,
+    STEP_RECORD,
+    TOOL_CALL_COLUMNS,
+    Source,
+    emit_step_events,
+    find_files,
+    parse_arguments,
+    parse_iso_seconds,
+)
 
 TRACE_COLUMNS = {
     "name": str,  # the root span's name
@@ -120,7 +128,8 @@ def _ns(value: Any) -> int:
     if isinstance(value, str) and value.isdigit():
         return int(value)
     if isinstance(value, str) and value:
-        return int(datetime.fromisoformat(value.replace("Z", "+00:00")).timestamp() * 1e9)
+        ts = parse_iso_seconds(value)
+        return int(ts * 1e9) if ts is not None else 0
     return 0
 
 
@@ -355,11 +364,6 @@ def _media_placeholder(part: dict) -> str:
     return IMAGE_PLACEHOLDER if modality == "image" else f"[{modality or 'file'} omitted]"
 
 
-def _arguments(value: Any) -> Any:
-    value = _json(value)
-    return value if isinstance(value, dict) or value is None else {"input": value}
-
-
 def _message(
     role: Any, text: Any = None, reasoning: Any = None, calls: Iterable[dict] = (), tool_call_id: Any = None
 ) -> dict:
@@ -389,7 +393,11 @@ def _semconv_messages(value: Any) -> list[dict]:
                 texts.append(_media_placeholder(part))
             elif kind == "tool_call":
                 calls.append(
-                    {"id": part.get("id"), "name": part.get("name"), "arguments": _arguments(part.get("arguments"))}
+                    {
+                        "id": part.get("id"),
+                        "name": part.get("name"),
+                        "arguments": parse_arguments(part.get("arguments")),
+                    }
                 )
             elif kind == "tool_call_response":
                 out.append(
@@ -410,7 +418,7 @@ def _openinference_messages(items: Any) -> list[dict]:
             {
                 "id": tc.get("id"),
                 "name": (tc.get("function") or {}).get("name"),
-                "arguments": _arguments((tc.get("function") or {}).get("arguments")),
+                "arguments": parse_arguments((tc.get("function") or {}).get("arguments")),
             }
             for tc in ((c or {}).get("tool_call") or {} for c in m.get("tool_calls") or [])
         ]
@@ -423,7 +431,7 @@ def _openllmetry_messages(items: Any) -> list[dict]:
     for m in items or []:
         m = m or {}
         calls = [
-            {"id": c.get("id"), "name": c.get("name"), "arguments": _arguments(c.get("arguments"))}
+            {"id": c.get("id"), "name": c.get("name"), "arguments": parse_arguments(c.get("arguments"))}
             for c in m.get("tool_calls") or []
             if isinstance(c, dict)
         ]
@@ -489,7 +497,7 @@ def tool_call(span: Span) -> dict:
     return {
         "id": _get(a, "gen_ai.tool.call.id", "tool_call.id", "tool.call.id"),
         "name": _get(a, "gen_ai.tool.name", "tool.name", "traceloop.entity.name") or span.name,
-        "arguments": _arguments(
+        "arguments": parse_arguments(
             _get(a, "gen_ai.tool.call.arguments", "tool.parameters", "input.value", "traceloop.entity.input")
         ),
         "result": _text(_json(_get(a, "gen_ai.tool.call.result", "output.value", "traceloop.entity.output"))),
@@ -711,26 +719,13 @@ def trace_rows(trace_key: Key, spans: list[Span]) -> tuple[Row, list[Row]]:
 
 def step_events(trace_key: Key, first: int, steps: list[dict], table: str) -> Iterator[Event]:
     """Step or tool-call events for steps numbered from `first`."""
-    for i, step in enumerate(steps, start=first):
-        key = (*trace_key, ("step", i))
-        if table == "steps":
-            yield RowAdded(Row(key, step))
-            continue
-        for j, call in enumerate(step["tool_calls"]):
-            yield RowAdded(
-                Row(
-                    (*key, ("call", j)),
-                    {
-                        "name": call["name"],
-                        "arguments": call["arguments"],
-                        "result": call["result"],
-                        "is_error": call["is_error"],
-                        "timestamp": step["timestamp"],
-                        "service_name": step["service_name"],
-                    },
-                )
-            )
-        yield Closed(key)
+    yield from emit_step_events(
+        trace_key,
+        steps,
+        table,
+        start=first,
+        call_extra=lambda step, call: {"is_error": call["is_error"], "service_name": step["service_name"]},
+    )
 
 
 def otel_tables() -> dict[str, Schema]:
@@ -774,7 +769,7 @@ def load_spans(paths: list[Path]) -> dict[str, list[Span]]:
     return {t: list(spans.values()) for t, spans in traces.items()}
 
 
-class OTelAdapter(Adapter):
+class OTelSource(Source):
     """OpenTelemetry traces. Levels: trace > span, and trace > step (> call)."""
 
     levels = ("trace", "step")
@@ -800,18 +795,9 @@ class OTelAdapter(Adapter):
                 yield event
 
 
-def read_otel(path: str | Path | Iterable[str | Path]) -> OTelAdapter:
+def read_otel(path: str | Path | Iterable[str | Path]) -> OTelSource:
     """OTLP JSON files: a file, a directory (searched for .json and .jsonl), a glob, or a list."""
-    if isinstance(path, (str, Path)):
-        p = Path(path).expanduser()
-        if p.is_dir():
-            paths = [*p.rglob("*.json"), *p.rglob("*.jsonl")]
-        elif p.exists():
-            paths = [p]
-        else:
-            paths = [Path(x) for x in glob.glob(str(path), recursive=True)]
-    else:
-        paths = [Path(x) for x in path]
+    paths = find_files(path, ("*.json", "*.jsonl"))
     if not paths:
         raise FileNotFoundError(f"no OpenTelemetry files found at {path}")
-    return OTelAdapter(sorted(paths))
+    return OTelSource(paths)

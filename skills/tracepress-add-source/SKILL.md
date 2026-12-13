@@ -1,27 +1,27 @@
 ---
-name: tracepress-add-adapter
-description: Add support for a new agent-trace format or source to TracePress by writing an adapter (e.g. DSPy, ChatGPT exports, Inspect AI logs, another coding agent's sessions, or a custom log format). Use when asked to load traces TracePress can't read yet, implement one of its placeholder readers, or turn some trace data into TracePress tables.
+name: tracepress-add-source
+description: Add support for a new agent-trace format to TracePress by writing a source (e.g. DSPy, ChatGPT exports, Inspect AI logs, another coding agent's sessions, or a custom log format). Use when asked to load traces TracePress can't read yet or turn some trace data into TracePress tables.
 ---
 
-# Writing a TracePress adapter
+# Writing a TracePress source
 
-An adapter turns a trace source into named tables of rows, and says when each group of rows is
+A source turns a trace format into named tables of rows, and says when each group of rows is
 complete. The engine knows nothing about specific formats. Hierarchy, tables and closure are all
-the adapter's choice. Existing adapters to copy from:
-- `src/tracepress/adapters/atif.py`: ATIF trajectories (simple, two levels)
-- `src/tracepress/adapters/harbor.py`: Harbor jobs (four levels, several tables)
-- `src/tracepress/adapters/sessions.py` + `claude_code.py` / `codex.py`: one `.jsonl` per
-  session, a shared base class, steps in the ATIF step columns
-- `src/tracepress/adapters/otel.py`: a variable-depth span tree, kept flat (`spans`) and read
+the source's choice. Existing sources to copy from:
+- `src/tracepress/sources/atif.py`: ATIF trajectories (simple, two levels)
+- `src/tracepress/sources/harbor.py`: Harbor jobs (four levels, several tables)
+- `src/tracepress/sources/sessions.py` + `claude_code.py` / `codex.py`: one `.jsonl` per
+  session, a shared base class, steps in the shared step columns
+- `src/tracepress/sources/otel.py`: a variable-depth span tree, kept flat (`spans`) and read
   as steps (`steps`); `otlp.py` is its live version (`bounded = False`)
-- `src/tracepress/adapters/base.py`: the `Adapter` base class and `RowsAdapter`
+- `src/tracepress/sources/base.py`: the `Source` base class, `RowsSource`, shared step
+  constants (`STEP_COLUMNS`, `STEP_RECORD`, `TOOL_CALL_COLUMNS`), and file/time/event helpers
 
 ## When to use
 
-- A user has traces in a format with no reader. `tp.read.dspy` and `tp.read.chatgpt` are
-  placeholders that raise `NotImplementedError`
-  (see `adapters/placeholders.py` and "Planned adapters" in `docs/SPEC.md`).
-- Turning a one-off log format into TracePress tables
+- A user has traces in a format with no reader (e.g. DSPy, ChatGPT exports, Inspect AI, etc.;
+  see "Planned sources" in `docs/SPEC.md`).
+- Turning a one-off log format into TracePress tables.
 
 ## Steps
 
@@ -45,18 +45,18 @@ the adapter's choice. Existing adapters to copy from:
 
    For trees of variable depth (OpenTelemetry spans, branching chats), mapping depth onto keys is an
    open design question in `docs/SPEC.md`. A flat table with `parent_id` plus a depth column, and a
-   derived table in the step convention, is what the OpenTelemetry adapter does; copy it.
+   derived table in the step convention, is what the OpenTelemetry source does; copy it.
 
-3. **Implement the adapter.**
+3. **Implement the source.**
 
    ```python
    from collections.abc import AsyncIterator
-   from tracepress.adapters.base import Adapter
    from tracepress.rows import Closed, Event, Row, RowAdded
    from tracepress.schema import Schema
+   from tracepress.sources.base import Source
 
 
-   class MyAdapter(Adapter):
+   class MySource(Source):
        levels = ("session", "message")
        bounded = True  # False for a live source
 
@@ -97,10 +97,9 @@ the adapter's choice. Existing adapters to copy from:
      can order them realistically.
 
 4. **Add a reader function and register it.** Put the reader (e.g. `read_myformat(path, ...) ->
-   MyAdapter`, raising `FileNotFoundError` when nothing is found) in
-   `src/tracepress/adapters/<name>.py`. Export it from `adapters/__init__.py`, and expose it in
-   `src/tracepress/read.py` (e.g. `from .adapters import read_myformat as myformat`). If it replaces
-   a placeholder, delete that entry from `placeholders.py` and update its test in `tests/test_harbor.py`.
+   MySource`, raising `FileNotFoundError` when nothing is found) in
+   `src/tracepress/sources/<name>.py`. Export it from `sources/__init__.py`, and expose it in
+   `src/tracepress/read.py` (e.g. `from .sources import read_myformat as myformat`).
 
 5. **Test it.** Copy `tests/conftest.py::harbor_dir` and `tests/test_harbor.py`:
    - build a tiny fixture of synthetic files in `tmp_path` (never commit real user traces), covering
@@ -125,5 +124,5 @@ the adapter's choice. Existing adapters to copy from:
      ```
    - run `uv run pytest`
 
-6. **Document it.** Add the adapter to the "Planned adapters" table in `docs/SPEC.md` (status v1), and
+6. **Document it.** Add the source to the "Sources" table in `docs/SPEC.md` (status v1), and
    add a line to the `README.md` if users will call it directly.

@@ -7,7 +7,7 @@ two ways:
 
 ```python
 tp.configure(lm="openrouter:openai/gpt-6-luna")  # for everything
-notes = steps.lm_map("step_text -> summary", lm="...")  # for one operator
+notes = steps.lm_map("step -> summary", lm="...")  # for one operator
 ```
 
 A run without a model fails before it makes any calls.
@@ -53,7 +53,7 @@ from dspy.experimental import Choice, Noul
 
 
 class Triage(dspy.Signature):
-    step_text: str = dspy.InputField()
+    step: dict = dspy.InputField()
     failed: Noul = dspy.OutputField(desc="Did this step fail?")
     kind: Annotated[Literal["tool", "reasoning", "planning"], Choice] = dspy.OutputField(
         desc="What kind of mistake it is, if any"
@@ -88,7 +88,8 @@ Any locally hosted model works, so your traces never leave your machine.
   ```
 
 Local models have no price, so their calls show up as `unpriced_calls` in `tp.last_run()`. Add a
-price with `tp.configure(prices=...)` if you want a cost estimate.
+price with `tp.configure(prices=...)` (including `(0.0, 0.0)` for free local runs) if you want
+cost accounting without `unpriced_calls`.
 
 ## Cost and caching
 
@@ -125,5 +126,5 @@ Calls to models with no known price are counted as `unpriced_calls` instead of b
 
 ## Next steps
 
-- [Optimization](/cookbooks/optimize): improve a step against your labels.
-- [Live pipelines](/cookbooks/live): run a model on traces as they arrive.
+- [Optimization](/guides/optimize): improve a step against your labels.
+- [Live pipelines](/guides/live): run a model on traces as they arrive.

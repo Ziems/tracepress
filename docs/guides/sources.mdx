@@ -1,0 +1,129 @@
+---
+title: Load traces
+description: "Read traces from Harbor, ATIF, Claude Code, Codex, OpenTelemetry, or your own source."
+---
+
+Every source exposes one or more named **tables** as attributes (`src.steps`) or via
+`src.table("steps")`. All built-in trace sources follow the same canonical `steps` and `tool_calls`
+column conventions, so a pipeline written for one format ports directly to the others.
+
+## Shared step columns
+
+| Column | Type | Meaning |
+|---|---|---|
+| `source` | `str` | `"user"`, `"agent"`, or `"system"` |
+| `message` | `str` | Text content of the step |
+| `reasoning` | `str` | Thinking / chain-of-thought blocks, when present |
+| `tool_calls` | `list` | Calls made in this step: `[{id, name, arguments, result}]` |
+| `observation` | `str` | Tool results not matched to a specific call |
+| `model_name` | `str` | Model that produced the step |
+| `timestamp` | `str` | ISO-8601 timestamp (used by `tp.replay`) |
+| `metrics` | `dict` | Per-step token / usage metrics |
+| `is_sidechain` | `bool` | `True` for subagent steps |
+
+Using `"step -> ..."` in a signature passes the five content columns (`source`, `message`,
+`reasoning`, `tool_calls`, `observation`) as one record, without bookkeeping fields.
+
+## Harbor & ATIF
+
+```python
+src = tp.read.harbor("jobs/my-job", tasks=None, limit=None)
+src.trials      # dataset > task > trial: reward, instruction, agent, model, cost_usd, duration_s, exception_type, ...
+src.steps       # dataset > task > trial > step: shared step columns + job_id, agent, model
+src.tool_calls  # dataset > task > trial > step > call: name, arguments, result, timestamp
+src.tests       # dataset > task > trial > test: name, status, duration_ms, message, trace
+```
+
+Standalone ATIF trajectory files (`.json`, `.jsonl`, directory, or glob) use `tp.read.atif(path)`,
+exposing `trajectories`, `steps`, and `tool_calls` keyed `trajectory > step (> call)`.
+
+To generate a sample Harbor job to experiment with:
+
+```bash
+harbor run -d terminal-bench-sample@2.0 -a claude-code -m anthropic/claude-opus-5-5
+```
+
+## Your own coding sessions
+
+Claude Code and Codex keep every session on disk, so you can analyze your own work (see
+[When am I frustrated with my agent?](/cookbooks/frustration)):
+
+```python
+src = tp.read.claude_code(project="my-repo", limit=50)    # or tp.read.codex()
+src.sessions    # project > session: prompt, cwd, git_branch, model, duration_s, n_steps, n_tool_errors, tokens, ...
+src.steps       # project > session > step: shared step columns + agent_id (Claude Code adds inherited)
+src.tool_calls  # project > session > step > call: name, arguments, result, is_error, timestamp, agent_id
+```
+
+For Claude Code, `subagents=False` drops subagent sidechains and `inherited=True` keeps steps
+copied from an earlier resumed/forked session.
+
+## OpenTelemetry
+
+`tp.read.otel(path)` reads OTLP JSON files (file exporter JSONL, single document, or Python SDK
+`ConsoleSpanExporter`), and `tp.watch.otlp(port=4318)` receives traces live over OTLP/HTTP
+(protobuf or JSON, gzipped or not). Spans following the OpenTelemetry GenAI semantic conventions,
+OpenInference, or OpenLLMetry (OpenAI Agents SDK, LangChain, LlamaIndex, Pydantic AI, Vercel AI
+SDK, …) become agent steps:
+
+```python
+src = tp.read.otel("traces.jsonl")    # or tp.watch.otlp(port=4318)
+src.traces      # trace: name, service_name, model, status, error, duration_s, n_spans, n_llm_calls, tokens, ...
+src.spans       # trace > span: span_id, parent_span_id, depth, span_type, name, model, duration_ms, attributes, ...
+src.steps       # trace > step: shared step columns + service_name, agent_name, span_id, error
+src.tool_calls  # trace > step > call: name, arguments, result, is_error, timestamp, service_name
+```
+
+## From rows or pandas
+
+Turn already-collected rows or a DataFrame into a static table—handy for custom tabular data or
+saving expensive lower-level steps to disk and iterating on higher-level reduces:
+
+```python
+# Reuse collected rows (pass schema=table.schema to keep grain / record metadata)
+steps_table = tp.from_rows(saved_rows)
+
+# Or start from any pandas DataFrame (outermost key level first)
+runs = tp.from_pandas(df, levels=["task", "trial"])
+```
+
+## Write your own source
+
+Subclass `tp.Source` and implement `tables()` and `events(table)`:
+
+```python
+import tracepress as tp
+
+
+class MySource(tp.Source):
+    levels = ("session", "step")
+
+    def __init__(self, sessions):
+        self.sessions = sessions
+
+    def tables(self):
+        return {
+            "steps": tp.Schema(self.levels, {"source": str, "message": str, "timestamp": str}),
+        }
+
+    async def events(self, table):
+        for s in self.sessions:
+            key = (("session", s["id"]),)
+            for i, msg in enumerate(s["messages"], start=1):
+                yield tp.RowAdded(tp.Row((*key, ("step", i)), msg))
+            yield tp.Closed(key)
+```
+
+Set `bounded = False` for a live source. Need a built-in reader for another trace format? The
+`tracepress-add-source` skill walks a coding agent through adding one.
+
+## Next steps
+
+<CardGroup cols={2}>
+  <Card title="Choose a model" icon="microchip" href="/guides/models">
+    Pick the model your pipelines call.
+  </Card>
+  <Card title="Live pipelines" icon="radio" href="/guides/live">
+    Receive OpenTelemetry traces as they arrive.
+  </Card>
+</CardGroup>
