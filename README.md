@@ -31,6 +31,13 @@ The same pipeline runs on a finished batch or a live stream, and it's built on [
 
 ## Overview
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Ziems/tracepress/main/assets/architecture-dark.svg">
+    <img alt="TracePress architecture: sources flow into the unified TracePress engine for offline bulk map/reduce or live streaming folds, then export to Grafana, Datadog, pandas, live events, or custom sinks" src="https://raw.githubusercontent.com/Ziems/tracepress/main/assets/architecture-light.svg" width="100%">
+  </picture>
+</p>
+
 TracePress **makes trace analysis a few lines of code**
 - `lm_map`, `lm_reduce` and `lm_fold` over steps, trials and tasks
 - One-line DSPy signatures: `"source, message, tool_calls -> what_happened, is_mistake: bool"`
