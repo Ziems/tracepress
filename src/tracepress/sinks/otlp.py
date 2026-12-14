@@ -20,6 +20,7 @@ Grafana Cloud, Langfuse, Phoenix, Datadog, Honeycomb and anything else that take
 from __future__ import annotations
 
 import asyncio
+import base64
 import hashlib
 import json
 import os
@@ -95,6 +96,7 @@ class OTLPSink(Sink):
         max_chars: int = 8192,
         timeout: float = 10.0,
         retries: int = 3,
+        _kind: str = "otlp",
     ):
         endpoint = endpoint or os.environ.get("OTEL_EXPORTER_OTLP_ENDPOINT") or "http://localhost:4318"
         self.endpoint = endpoint.rstrip("/").removesuffix("/v1/traces").removesuffix("/v1/logs")
@@ -109,12 +111,13 @@ class OTLPSink(Sink):
         self.name, self.score, self.label, self.explanation = name, score, label, explanation
         self.service_name, self.max_chars = service_name, max_chars
         self.timeout, self.retries = timeout, retries
+        self._kind = _kind
         self._session = None
         self._eval_name = name or "tracepress"
 
     @property
     def kind(self) -> str:
-        return "otlp"
+        return self._kind
 
     def __getstate__(self):  # shipped to a server by `register`: never an open session
         return {**self.__dict__, "_session": None}
@@ -291,4 +294,183 @@ def otlp(
         max_chars=max_chars,
         timeout=timeout,
         retries=retries,
+    )
+
+
+def _basic_auth(username: str, password: str) -> str:
+    token = base64.b64encode(f"{username}:{password}".encode()).decode("ascii")
+    return f"Basic {token}"
+
+
+def grafana(
+    endpoint: str | None = None,
+    *,
+    api_key: str | None = None,
+    instance_id: str | int | None = None,
+    headers: dict[str, str] | None = None,
+    name: str | None = None,
+    score: str | None = None,
+    label: str | None = None,
+    explanation: str | None = None,
+    signals: Iterable[str] = SIGNALS,
+    updates: bool = False,
+    service_name: str = "tracepress",
+    max_chars: int = 8192,
+    timeout: float = 10.0,
+    retries: int = 3,
+) -> OTLPSink:
+    """Send results to Grafana Cloud or a local Grafana / Alloy collector over OTLP/HTTP.
+
+    - `endpoint`: Grafana Cloud OTLP gateway URL (e.g.
+      `"https://otlp-gateway-prod-us-central-0.grafana.net/otlp"`), or a local collector.
+      Defaults to `GRAFANA_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_ENDPOINT`, or `http://localhost:4318`.
+    - `instance_id` and `api_key`: Grafana Cloud OTLP instance ID and access policy token
+      (defaults to `GRAFANA_INSTANCE_ID` and `GRAFANA_API_KEY`). You can also pass
+      `api_key="instance_id:token"`. Leave both unset for an unauthenticated local collector.
+    """
+    url = (
+        endpoint
+        or os.environ.get("GRAFANA_OTLP_ENDPOINT")
+        or os.environ.get("OTEL_EXPORTER_OTLP_ENDPOINT")
+        or "http://localhost:4318"
+    )
+    key = api_key if api_key is not None else os.environ.get("GRAFANA_API_KEY")
+    inst = instance_id if instance_id is not None else os.environ.get("GRAFANA_INSTANCE_ID")
+    auth: dict[str, str] = {}
+    if key:
+        if inst is not None and str(inst):
+            auth["Authorization"] = _basic_auth(str(inst), key)
+        elif ":" in key:
+            user, pwd = key.split(":", 1)
+            auth["Authorization"] = _basic_auth(user, pwd)
+        elif "grafana.net" in url:
+            raise ValueError(
+                "grafana sink: Grafana Cloud requires instance_id (or GRAFANA_INSTANCE_ID) alongside api_key"
+            )
+        else:
+            auth["Authorization"] = f"Bearer {key}"
+    return OTLPSink(
+        url,
+        headers={**auth, **(headers or {})},
+        name=name,
+        score=score,
+        label=label,
+        explanation=explanation,
+        signals=signals,
+        updates=updates,
+        service_name=service_name,
+        max_chars=max_chars,
+        timeout=timeout,
+        retries=retries,
+        _kind="grafana",
+    )
+
+
+def datadog(
+    endpoint: str | None = None,
+    *,
+    api_key: str | None = None,
+    site: str | None = None,
+    headers: dict[str, str] | None = None,
+    name: str | None = None,
+    score: str | None = None,
+    label: str | None = None,
+    explanation: str | None = None,
+    signals: Iterable[str] = SIGNALS,
+    updates: bool = False,
+    service_name: str = "tracepress",
+    max_chars: int = 8192,
+    timeout: float = 10.0,
+    retries: int = 3,
+) -> OTLPSink:
+    """Send results to Datadog over OTLP/HTTP (agentless intake or local Datadog Agent).
+
+    - `endpoint`: explicit OTLP base URL (e.g. `"https://otlp.datadoghq.eu"` or
+      `"http://localhost:4318"` for a local Datadog Agent). Defaults to `DD_OTLP_ENDPOINT` or
+      `https://otlp.<site>`.
+    - `api_key`: Datadog API key (defaults to `DD_API_KEY`). Required for Datadog cloud intake;
+      optional when pointing `endpoint` at a local Datadog Agent.
+    - `site`: Datadog site such as `"datadoghq.com"`, `"datadoghq.eu"`, `"us3.datadoghq.com"`,
+      or `"us5.datadoghq.com"` (defaults to `DD_SITE` or `"datadoghq.com"`).
+    """
+    dd_site = (site or os.environ.get("DD_SITE") or "datadoghq.com").removeprefix("https://").removeprefix("http://")
+    dd_site = dd_site.strip("/")
+    url = endpoint or os.environ.get("DD_OTLP_ENDPOINT") or f"https://otlp.{dd_site}"
+    key = api_key if api_key is not None else os.environ.get("DD_API_KEY")
+    if not key and ("datadoghq." in url or "ddog-gov." in url):
+        raise ValueError("datadog sink: pass api_key=... or set DD_API_KEY")
+    auth: dict[str, str] = {"dd-api-key": key, "compute_stats": "true"} if key else {}
+    return OTLPSink(
+        url,
+        headers={**auth, **(headers or {})},
+        name=name,
+        score=score,
+        label=label,
+        explanation=explanation,
+        signals=signals,
+        updates=updates,
+        service_name=service_name,
+        max_chars=max_chars,
+        timeout=timeout,
+        retries=retries,
+        _kind="datadog",
+    )
+
+
+def langfuse(
+    endpoint: str | None = None,
+    *,
+    public_key: str | None = None,
+    secret_key: str | None = None,
+    headers: dict[str, str] | None = None,
+    name: str | None = None,
+    score: str | None = None,
+    label: str | None = None,
+    explanation: str | None = None,
+    signals: Iterable[str] = ("traces",),
+    updates: bool = False,
+    service_name: str = "tracepress",
+    max_chars: int = 8192,
+    timeout: float = 10.0,
+    retries: int = 3,
+) -> OTLPSink:
+    """Send results to Langfuse over OTLP/HTTP (traces only by default).
+
+    - `endpoint`: Langfuse base URL (e.g. `"https://cloud.langfuse.com"`,
+      `"https://us.cloud.langfuse.com"`, or `"http://localhost:3000"`). `/api/public/otel` is
+      appended automatically when omitted. Defaults to `LANGFUSE_BASE_URL`, `LANGFUSE_HOST`,
+      or `"https://cloud.langfuse.com"`.
+    - `public_key` and `secret_key`: Langfuse project keys (`pk-lf-...`, `sk-lf-...`),
+      defaulting to `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY`.
+    """
+    base = (
+        endpoint
+        or os.environ.get("LANGFUSE_BASE_URL")
+        or os.environ.get("LANGFUSE_HOST")
+        or "https://cloud.langfuse.com"
+    )
+    base = base.rstrip("/").removesuffix("/v1/traces").removesuffix("/v1/logs")
+    if not base.endswith("/api/public/otel"):
+        base = f"{base}/api/public/otel"
+    pk = public_key if public_key is not None else os.environ.get("LANGFUSE_PUBLIC_KEY")
+    sk = secret_key if secret_key is not None else os.environ.get("LANGFUSE_SECRET_KEY")
+    if not pk or not sk:
+        raise ValueError(
+            "langfuse sink: pass public_key=... and secret_key=... or set LANGFUSE_PUBLIC_KEY and LANGFUSE_SECRET_KEY"
+        )
+    auth = {"Authorization": _basic_auth(pk, sk)}
+    return OTLPSink(
+        base,
+        headers={**auth, **(headers or {})},
+        name=name,
+        score=score,
+        label=label,
+        explanation=explanation,
+        signals=signals,
+        updates=updates,
+        service_name=service_name,
+        max_chars=max_chars,
+        timeout=timeout,
+        retries=retries,
+        _kind="langfuse",
     )

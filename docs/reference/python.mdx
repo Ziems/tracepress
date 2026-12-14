@@ -159,6 +159,16 @@ A client for a server started with [`tracepress serve`](/reference/cli). `token`
 Where a pipeline's rows go: `table.to(sink)`, or `client.register(..., sinks=[sink])`. See
 [Sinks](/guides/sinks).
 
+### Backend presets
+
+All presets return an `OTLPSink` and accept every `tp.sinks.otlp()` keyword argument:
+
+| Function | Credentials & endpoint |
+|---|---|
+| `tp.sinks.grafana(endpoint=None, *, api_key=None, instance_id=None, ...)` | Basic auth (`instance_id:api_key`) for Grafana Cloud, or local `http://localhost:4318`. Defaults to `GRAFANA_OTLP_ENDPOINT`, `GRAFANA_INSTANCE_ID`, `GRAFANA_API_KEY`. |
+| `tp.sinks.datadog(endpoint=None, *, api_key=None, site=None, ...)` | Sets `dd-api-key` and `compute_stats=true` against `https://otlp.<site>` (or a local agent `endpoint`). Defaults to `DD_API_KEY`, `DD_SITE` (`datadoghq.com`), `DD_OTLP_ENDPOINT`. |
+| `tp.sinks.langfuse(endpoint=None, *, public_key=None, secret_key=None, ...)` | Basic auth (`public_key:secret_key`) against `<endpoint>/api/public/otel`, `signals=("traces",)` by default. Defaults to `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, `LANGFUSE_BASE_URL`. |
+
 ### `tp.sinks.otlp(endpoint=None, *, headers=None, name=None, score=None, label=None, explanation=None, signals=("traces", "logs"), updates=False)`
 
 Sends each final row to an OTLP/HTTP endpoint as a span and a log record, following the GenAI

@@ -41,7 +41,7 @@ The same pipeline runs on a finished batch or a live stream, and it's built on [
 TracePress **makes trace analysis a few lines of code**
 - `lm_map`, `lm_reduce` and `lm_fold` over steps, trials and tasks
 - One-line DSPy signatures: `"source, message, tool_calls -> what_happened, is_mistake: bool"`
-- Results as plain rows, pandas with `.to_pandas()`, or straight into Grafana with `.to(tp.sinks.otlp())`
+- Results as plain rows, pandas with `.to_pandas()`, or straight into Grafana/Datadog with `.to(tp.sinks.grafana())` / `.to(tp.sinks.datadog())`
 
 TracePress **runs the same pipeline on a batch or a live stream**
 - Replay finished runs as a stream with `tp.replay`

@@ -481,7 +481,13 @@ def report_pipeline_registered(node: Node, *, replaced: bool) -> None:
     )
 
 
-SINKS = {"OTLPSink": "otlp"}  # built-in sinks; anyone else's is reported as "custom"
+SINK_KINDS = {"otlp", "grafana", "datadog", "langfuse"}  # built-in sinks; anyone else's is "custom"
+
+
+def _sink_kind(sink) -> str:
+    if type(sink).__name__ == "OTLPSink" and getattr(sink, "kind", None) in SINK_KINDS:
+        return sink.kind
+    return "custom"
 
 
 def report_sinks(sinks, *, server: bool) -> None:
@@ -490,7 +496,7 @@ def report_sinks(sinks, *, server: bool) -> None:
         "sinks_used",
         lambda: {
             **_common(),
-            "sinks": _count(SINKS.get(type(s).__name__, "custom") for s in sinks),
+            "sinks": _count(_sink_kind(s) for s in sinks),
             "server": server,
         },
     )
@@ -502,8 +508,8 @@ def report_sinks_closed(states) -> None:
         "sinks_closed",
         lambda: {
             **_common(),
-            "sinks": _count(SINKS.get(type(s.sink).__name__, "custom") for s in states),
-            "failed": _count(SINKS.get(type(s.sink).__name__, "custom") for s in states if s.errors),
+            "sinks": _count(_sink_kind(s.sink) for s in states),
+            "failed": _count(_sink_kind(s.sink) for s in states if s.errors),
             "rows_written": sum(s.rows for s in states),
             "write_errors": sum(s.errors for s in states),
             "server": _server.get(),

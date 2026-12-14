@@ -299,12 +299,22 @@ def test_sinks_report_their_kinds_not_their_endpoints(sent):
 
     rows = [trial_row("t", "a", 1)]
     tp.from_rows(rows).to(Recording())
-    telemetry.report_sinks([tp.sinks.otlp("http://secret-host:4318"), Recording()], server=True)
+    telemetry.report_sinks(
+        [
+            tp.sinks.otlp("http://secret-host:4318"),
+            tp.sinks.grafana("http://secret-grafana:4318", api_key="secret-g-key"),
+            tp.sinks.datadog("http://secret-dd:4318", api_key="secret-dd-key"),
+            tp.sinks.langfuse("http://secret-lf:3000", public_key="pk-secret", secret_key="sk-secret"),
+            Recording(),
+        ],
+        server=True,
+    )
     _wait()
     local, remote = _events(sent, "sinks_used")
     assert local["sinks"] == {"custom": 1} and not local["server"]
-    assert remote["sinks"] == {"otlp": 1, "custom": 1} and remote["server"]
-    assert "secret-host" not in json.dumps(remote)
+    assert remote["sinks"] == {"otlp": 1, "grafana": 1, "datadog": 1, "langfuse": 1, "custom": 1} and remote["server"]
+    payload = json.dumps(remote)
+    assert "secret" not in payload
 
 
 def test_finished_sends_are_forgotten(sent):
