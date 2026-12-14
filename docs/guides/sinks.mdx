@@ -35,10 +35,65 @@ tp.to({
 })
 ```
 
+## Built-in presets: Grafana, Datadog, and Langfuse
+
+For the most common observability backends, you don't need to build OTLP auth headers by hand.
+Each preset wraps `tp.sinks.otlp()`—pass credentials and endpoints directly, or leave them out to
+read standard environment variables:
+
+```python
+import tracepress as tp
+
+# Grafana Cloud (or pass no creds for local Grafana / Alloy at http://localhost:4318)
+verdicts.to(
+    tp.sinks.grafana(
+        "https://otlp-gateway-prod-us-central-0.grafana.net/otlp",
+        instance_id="123456",
+        api_key="glc_...",
+        score="score",
+        label="verdict",
+        explanation="why",
+    )
+)
+
+# Datadog (direct api_key + site, or an explicit endpoint like a local Datadog Agent)
+verdicts.to(
+    tp.sinks.datadog(
+        api_key="dd_...",
+        site="datadoghq.com",  # or pass endpoint="https://otlp.datadoghq.eu"
+        score="score",
+        label="verdict",
+        explanation="why",
+    )
+)
+
+# Langfuse (traces only by default; /api/public/otel is added automatically)
+verdicts.to(
+    tp.sinks.langfuse(
+        "https://cloud.langfuse.com",  # or https://us.cloud.langfuse.com
+        public_key="pk-lf-...",
+        secret_key="sk-lf-...",
+        score="score",
+        label="verdict",
+        explanation="why",
+    )
+)
+```
+
+| Preset | Direct arguments | Environment variable defaults |
+|---|---|---|
+| `tp.sinks.grafana(...)` | `endpoint`, `instance_id`, `api_key` | `GRAFANA_OTLP_ENDPOINT` (or `OTEL_EXPORTER_OTLP_ENDPOINT`, else `http://localhost:4318`), `GRAFANA_INSTANCE_ID`, `GRAFANA_API_KEY` |
+| `tp.sinks.datadog(...)` | `endpoint`, `api_key`, `site` | `DD_OTLP_ENDPOINT` (else `https://otlp.<DD_SITE>`), `DD_API_KEY`, `DD_SITE` (else `datadoghq.com`) |
+| `tp.sinks.langfuse(...)` | `endpoint`, `public_key`, `secret_key` | `LANGFUSE_BASE_URL` / `LANGFUSE_HOST` (else `https://cloud.langfuse.com`), `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` |
+
+Every preset accepts all `tp.sinks.otlp()` options (`score=`, `label=`, `explanation=`, `name=`,
+`updates=`, `signals=`, `headers=`, `service_name=`).
+
 ## OpenTelemetry sink (`tp.sinks.otlp`)
 
-`tp.sinks.otlp()` sends each row over OTLP/HTTP JSON following the OpenTelemetry GenAI evaluation
-conventions:
+For any other OpenTelemetry collector or backend (Honeycomb, Arize Phoenix, Jaeger, Grafana Alloy),
+use `tp.sinks.otlp()` directly. It sends each row over OTLP/HTTP JSON following the OpenTelemetry
+GenAI evaluation conventions:
 
 - **A span** named `evaluate <name>` with `gen_ai.evaluation.name`,
   `gen_ai.evaluation.score.value`, `gen_ai.evaluation.score.label`, and
@@ -59,30 +114,7 @@ The endpoint defaults to `$OTEL_EXPORTER_OTLP_ENDPOINT`, then `http://localhost:
 headers merge over `$OTEL_EXPORTER_OTLP_HEADERS`:
 
 ```python
-import os
-import tracepress as tp
-
-# Local collector / Grafana Alloy / Phoenix
-tp.sinks.otlp("http://localhost:4318")
-
-# Grafana Cloud (OTLP endpoint and instance-id:token from your stack's OpenTelemetry page)
-tp.sinks.otlp(
-    "https://otlp-gateway-prod-us-east-0.grafana.net/otlp",
-    headers={"Authorization": "Basic <base64 of instance-id:token>"},
-)
-
-# Datadog (OTLP ingest for your DD_SITE)
-tp.sinks.otlp(
-    "https://otlp.datadoghq.com",
-    headers={"dd-api-key": os.environ["DD_API_KEY"]},
-)
-
-# Langfuse (public/secret key as Basic auth; traces only)
-tp.sinks.otlp(
-    "https://cloud.langfuse.com/api/public/otel",
-    headers={"Authorization": "Basic <base64 of pk:sk>"},
-    signals=("traces",),
-)
+tp.sinks.otlp("http://localhost:4318", headers={"x-api-key": "..."})
 ```
 
 Transient errors (408, 429, 5xx, network timeouts) are retried with exponential backoff.
