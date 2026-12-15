@@ -124,3 +124,26 @@ def test_harbor_join_reads_each_trajectory_once(harbor_dir, monkeypatch):
     rows = src.steps.join(src.trials, on="trial").collect()
     assert len(rows) == 9
     assert len(reads) == len(set(reads)) == 3
+
+
+def test_atif_directory_skips_metadata_in_files_and_bundles(tmp_path):
+    import json
+
+    nested = tmp_path / "nested"
+    nested.mkdir()
+    (tmp_path / "summary.json").write_text('{"session_id": "sidecar", "score": 1}')
+    (nested / "empty.json").write_text('{"session_id": "empty", "steps": []}')
+    record = {"session_id": "one", "steps": [{"step_id": 1, "source": "user", "message": "hello"}]}
+    (nested / "bundle.jsonl").write_text('{"event": "begin"}\n' + json.dumps(record) + '\n{"event": "end"}\n')
+
+    src = tp.read.atif(tmp_path)
+    assert sorted((r.trajectory, r.n_steps) for r in src.trajectories.collect()) == [("empty", 0), ("one", 1)]
+    assert [r.message for r in src.steps.collect()] == ["hello"]
+    assert not src.tool_calls.collect()
+
+
+def test_atif_explicit_paths_keep_partial_documents(tmp_path):
+    path = tmp_path / "partial.json"
+    path.write_text('{"session_id": "partial"}')
+    for selection in (path, [path], str(tmp_path / "*.json")):
+        assert [r.trajectory for r in tp.read.atif(selection).trajectories.collect()] == ["partial"]
