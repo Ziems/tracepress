@@ -72,6 +72,15 @@ def test_atif_reader_jsonl(harbor_dir, tmp_path):
     assert len(tp.read.atif(tmp_path / "bundles").table("trajectories").collect()) == 2
 
 
+def test_atif_directory_reads_only_trajectories(harbor_dir):
+    (harbor_dir / "manifest.json").write_text('{"trials": 4}')
+    (harbor_dir / "trials" / "alpha__1" / "events.jsonl").write_text('{"event": "start"}\n{"event": "stop"}\n')
+    (harbor_dir / "trials" / "alpha__2" / "notes.json").write_text('{"agent": "claude-code"}')
+    src = tp.read.atif(harbor_dir)
+    assert [r.trajectory for r in src.table("trajectories").collect()] == ["alpha__1", "alpha__2", "beta__1"]
+    assert len(src.table("steps").collect()) == len(tp.read.harbor(harbor_dir).table("steps").collect())
+
+
 def test_model_from_agent_info(tmp_path):
     """A regraded job runs a placeholder agent with no model_name; agent_info still names the model."""
     import json

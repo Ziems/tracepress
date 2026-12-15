@@ -32,7 +32,9 @@ src.tests       # dataset > task > trial > test: name, status, duration_ms, mess
 ```
 
 Standalone ATIF trajectory files (`.json`, `.jsonl`, directory, or glob) use `tp.read.atif(path)`,
-exposing `trajectories`, `steps`, and `tool_calls` keyed `trajectory > step (> call)`.
+exposing `trajectories`, `steps`, and `tool_calls` keyed `trajectory > step (> call)`. Only documents with an
+ATIF `schema_version` and `steps` become trajectories, so other JSON in the directory, such as a
+trial's `result.json`, is skipped.
 
 To generate a sample Harbor job to experiment with:
 

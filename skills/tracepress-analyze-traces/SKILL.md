@@ -97,6 +97,7 @@ For live or streamed traces, use the `tracepress-stream-traces` skill instead.
 
    `tp.read.atif(path)` reads ATIF trajectories (`trajectories`, `steps`, `tool_calls`): a `.json`
    file per trajectory, a `.jsonl` bundle with one per line, a directory of either, or a glob.
+   Other JSON in the directory, such as a Harbor trial's `result.json`, is skipped.
    Images in tool results are replaced with `[image omitted]`.
 
    Other sources, all with `steps` and `tool_calls` tables in the same step columns (so

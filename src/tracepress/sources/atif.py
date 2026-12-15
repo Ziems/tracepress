@@ -87,8 +87,17 @@ async def load_jsonl(path: Path) -> list[dict]:
     return await asyncio.to_thread(read)
 
 
+def is_trajectory(data: Any) -> bool:
+    """An ATIF trajectory, not some other JSON that sits beside one (a trial's result.json or config.json)."""
+    return (
+        isinstance(data, dict)
+        and str(data.get("schema_version", "")).startswith("ATIF")
+        and isinstance(data.get("steps"), list)
+    )
+
+
 class ATIFSource(Source):
-    """ATIF trajectories: one per .json file, or one per line of a .jsonl file.
+    """ATIF trajectories: one per .json file, or one per line of a .jsonl file. Other JSON is skipped.
 
     Levels: trajectory > step (> call).
     """
@@ -112,11 +121,10 @@ class ATIFSource(Source):
 
     async def documents(self) -> AsyncIterator[tuple[Path, dict]]:
         for path in self.paths:
-            if path.suffix == ".jsonl":
-                for data in await load_jsonl(path):
+            documents = await load_jsonl(path) if path.suffix == ".jsonl" else [await load_json(path)]
+            for data in documents:
+                if is_trajectory(data):
                     yield path, data
-            else:
-                yield path, await load_json(path)
 
     async def events(self, table: str) -> AsyncIterator[Event]:
         async for path, data in self.documents():
@@ -146,7 +154,10 @@ class ATIFSource(Source):
 
 
 def read_atif(path: str | Path | Iterable[str | Path]) -> ATIFSource:
-    """A .json or .jsonl file, a directory (searched for both), a glob, or a list of paths."""
+    """A .json or .jsonl file, a directory (searched for both), a glob, or a list of paths.
+
+    Only ATIF trajectories become rows, so a Harbor job directory reads as its trajectories alone.
+    """
     paths = find_files(path, ("*.json", "*.jsonl"))
     if not paths:
         raise FileNotFoundError(f"no ATIF files found at {path}")
