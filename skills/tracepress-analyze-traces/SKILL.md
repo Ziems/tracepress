@@ -1,6 +1,6 @@
 ---
 name: tracepress-analyze-traces
-description: Analyze agent traces (Harbor jobs, ATIF trajectories) with TracePress, LLM-powered map/reduce in Python. Use when asked to find failure modes, summarize or compare agent runs, explain why trials failed, or dig into steps, trials, tasks or benchmarks of agent traces.
+description: Analyze agent traces (Harbor jobs, ATIF trajectories, DSPy RLM histories) with TracePress, LLM-powered map/reduce in Python. Use when asked to find failure modes, summarize or compare agent runs, explain why trials failed, or dig into steps, trials, tasks or benchmarks of agent traces.
 ---
 
 # Analyzing agent traces with TracePress
@@ -27,7 +27,7 @@ For live or streamed traces, use the `tracepress-stream-traces` skill instead.
 - If something in this skill isn't supported, check you're on the latest version
   (`python -c "from importlib.metadata import version; print(version('tracepress'))"`) and upgrade:
   `uv add -U tracepress` or `pip install -U tracepress`.
-- **There is no default model.** Configure one before running anything:
+- **There is no default model.** Configure one before running LM operators:
   `tp.configure(lm="openrouter:openai/gpt-6-luna")`. That's the suggested model, at about $0.10
   per million input tokens and $0.50 per million output tokens. Without one, a run fails with
   "No LM configured". Use the model the user names if they name one.
@@ -80,7 +80,6 @@ For live or streamed traces, use the `tracepress-stream-traces` skill instead.
    ```python
    import tracepress as tp
 
-   tp.configure(lm="openrouter:openai/gpt-6-luna")  # required; suggested model, or the user's choice
    src = tp.read.harbor("path/to/job_or_trials_dir")  # or tasks=[...], limit=N
    trials = src.table("trials").to_pandas()
    trials.groupby("task").reward.mean().sort_values()
@@ -98,6 +97,15 @@ For live or streamed traces, use the `tracepress-stream-traces` skill instead.
    `tp.read.atif(path)` reads ATIF trajectories (`trajectories`, `steps`, `tool_calls`): a `.json`
    file per trajectory, a `.jsonl` bundle with one per line, a directory of either, or a glob.
    Images in tool results are replaced with `[image omitted]`.
+
+   `tp.read.dspy(path)` reads one native DSPy 3.5 `dspy.RLM` history per JSON file (save it with
+   `result.history.model_dump_json()`). Use a file, recursive directory, glob or list of files.
+   Don't sort the JSON keys: their positions around `repl_entry` separate inputs from outputs.
+   `histories` has `n_steps`, `n_executions` and final `outputs`; `steps` has one row per
+   message (`history > step`). For local inspection, use
+   `src.steps.filter(lambda r: r.kind == "entry").select("code", "observation").collect()`.
+   The repo's `uv run python examples/explore_dspy.py histories/` summarizes these histories
+   offline. Histories can contain sensitive data; `--analyze` sends selected fields to OpenAI.
 
    Other sources, all with `steps` and `tool_calls` tables in the same step columns (so
    the same signatures work), plus `is_error` on each call:
