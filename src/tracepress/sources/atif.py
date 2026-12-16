@@ -97,6 +97,7 @@ class ATIFSource(Source):
 
     def __init__(self, paths: Iterable[Path]):
         self.paths = sorted(paths)
+        self._from_directory = False
 
     def tables(self) -> dict[str, Schema]:
         return {
@@ -112,11 +113,11 @@ class ATIFSource(Source):
 
     async def documents(self) -> AsyncIterator[tuple[Path, dict]]:
         for path in self.paths:
-            if path.suffix == ".jsonl":
-                for data in await load_jsonl(path):
-                    yield path, data
-            else:
-                yield path, await load_json(path)
+            docs = await load_jsonl(path) if path.suffix == ".jsonl" else [await load_json(path)]
+            for data in docs:
+                if self._from_directory and not (isinstance(data, dict) and isinstance(data.get("steps"), list)):
+                    continue
+                yield path, data
 
     async def events(self, table: str) -> AsyncIterator[Event]:
         async for path, data in self.documents():
@@ -146,8 +147,13 @@ class ATIFSource(Source):
 
 
 def read_atif(path: str | Path | Iterable[str | Path]) -> ATIFSource:
-    """A .json or .jsonl file, a directory (searched for both), a glob, or a list of paths."""
+    """A .json or .jsonl file, a directory (searched for both), a glob, or a list of paths.
+
+    Directory discovery only includes objects with a steps array, which may be empty.
+    """
     paths = find_files(path, ("*.json", "*.jsonl"))
     if not paths:
         raise FileNotFoundError(f"no ATIF files found at {path}")
-    return ATIFSource(paths)
+    source = ATIFSource(paths)
+    source._from_directory = isinstance(path, (str, Path)) and Path(path).expanduser().is_dir()
+    return source
