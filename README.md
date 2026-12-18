@@ -79,9 +79,9 @@ npx skills add Ziems/tracepress
 ```
 
 **Works with:** [Harbor](https://github.com/harbor-framework/harbor) jobs, ATIF trajectories,
-Claude Code and Codex sessions, DSPy RLM histories, and OpenTelemetry (files or live; GenAI
-conventions, OpenInference, OpenLLMetry). **Models:** OpenRouter, Portkey, TypeSafe's Jev, locally
-hosted models (Ollama, vLLM), or anything DSPy supports.
+Claude Code and Codex sessions, DSPy RLM histories, and OpenTelemetry (GenAI conventions, OpenInference, OpenLLMetry),
+from files or live. **Models:** OpenRouter, Portkey, TypeSafe's Jev, locally hosted models
+(Ollama, vLLM), or anything DSPy supports.
 
 ## Getting started
 
@@ -141,9 +141,8 @@ On the sample job (10 trials, 173 LM calls, $0.03), part of the output reads:
 
 ## Runnable examples
 
-[Examples](https://github.com/Ziems/tracepress/tree/main/examples) include an offline walkthrough
-for [DSPy 3.5 RLM histories](https://docs.tracepress.ai/guides/sources#dspy-rlm-histories).
-For the Harbor examples, use a job such as one from
+[examples/](https://github.com/Ziems/tracepress/tree/main/examples) has runnable scripts. Run them
+on your own Harbor job, such as one from
 `harbor run -d terminal-bench-sample@2.0 -a claude-code -m anthropic/claude-opus-5-5`.
 
 | Task | Examples |

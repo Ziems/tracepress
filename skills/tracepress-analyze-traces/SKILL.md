@@ -27,7 +27,7 @@ For live or streamed traces, use the `tracepress-stream-traces` skill instead.
 - If something in this skill isn't supported, check you're on the latest version
   (`python -c "from importlib.metadata import version; print(version('tracepress'))"`) and upgrade:
   `uv add -U tracepress` or `pip install -U tracepress`.
-- **There is no default model.** Configure one before running LM operators:
+- **There is no default model.** Configure one before running anything:
   `tp.configure(lm="openrouter:openai/gpt-6-luna")`. That's the suggested model, at about $0.10
   per million input tokens and $0.50 per million output tokens. Without one, a run fails with
   "No LM configured". Use the model the user names if they name one.
@@ -80,6 +80,7 @@ For live or streamed traces, use the `tracepress-stream-traces` skill instead.
    ```python
    import tracepress as tp
 
+   tp.configure(lm="openrouter:openai/gpt-6-luna")  # required; suggested model, or the user's choice
    src = tp.read.harbor("path/to/job_or_trials_dir")  # or tasks=[...], limit=N
    trials = src.table("trials").to_pandas()
    trials.groupby("task").reward.mean().sort_values()

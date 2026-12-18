@@ -20,7 +20,7 @@ the source's choice. Existing sources to copy from:
 
 ## When to use
 
-- A user has traces in a format with no reader (e.g. ChatGPT exports or Inspect AI;
+- A user has traces in a format with no reader (e.g. ChatGPT exports, Inspect AI, etc.;
   see "Planned sources" in `docs/SPEC.md`).
 - Turning a one-off log format into TracePress tables.
 

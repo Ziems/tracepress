@@ -4,8 +4,8 @@ description: "Read traces from Harbor, ATIF, Claude Code, Codex, DSPy RLM, OpenT
 ---
 
 Every source exposes one or more named **tables** as attributes (`src.steps`) or via
-`src.table("steps")`. Built-in trace sources share column conventions, so pipelines can reuse
-step columns across sources where the data is available.
+`src.table("steps")`. All built-in trace sources follow the same canonical `steps` and `tool_calls`
+column conventions, so a pipeline written for one format ports directly to the others.
 
 ## Shared step columns
 
