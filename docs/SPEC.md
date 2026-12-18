@@ -291,7 +291,7 @@ Readers live under `tp.read.*` (bounded) and `tp.watch.*` (live).
 | `tp.read.codex` | Codex CLI rollout `.jsonl` | project > session > step | v1 |
 | `tp.read.otel` | OpenTelemetry spans (GenAI, OpenInference, OpenLLMetry) as OTLP JSON | trace > span, trace > step | v1 |
 | `tp.watch.otlp` | Live OTLP/HTTP receiver (protobuf or JSON) | trace > span, trace > step | v1 |
-| `tp.read.dspy` | DSPy program traces | run > module call (nested) > LM call | planned |
+| `tp.read.dspy` | Native DSPy 3.5 `dspy.RLM` history JSON | history > step | v1 |
 | `tp.read.chatgpt` | ChatGPT conversation exports | conversation > message (branching tree) | planned |
 
 OpenTelemetry and ChatGPT exports are trees of variable depth, not fixed levels. The
@@ -332,6 +332,27 @@ Streaming:
   v1 is batch only for Harbor.
 - `trajectory.json` appears to be written once, when the agent finishes, so live step-level
   streaming would need per-agent log tailing (e.g. Claude Code session `.jsonl`). Later.
+
+### DSPy RLM source
+
+`tp.read.dspy(path)` takes one JSON file, a recursively searched directory, a glob, or a list of
+files. Each file contains one nonempty native `result.history.model_dump_json()` object.
+
+| Table | Grain | Columns |
+|---|---|---|
+| `histories` | `history` (path string) | `n_steps` (message count), `n_executions` (`entry` count), `outputs` (last message's output fields or `{}`) |
+| `steps` | `history > step` (one-based message ordinal) | `kind` (`entry` or `extract_fallback`), `iteration` (native label or `None`), `variables_info`, `inputs`, `outputs`, `code`, shared step columns |
+
+Keys before `repl_entry` are inputs; keys after it are outputs. `iteration` and `variables_info`
+are exposed separately. Input/output dictionaries preserve order and JSON types without filling
+in missing fields. Inline base64 media URLs are omitted. Entries use `code` as `message` and interpreter output as
+`observation`. Fallbacks use the JSON text of `outputs` as `message`. Every step has
+`source="agent"`; the reader does not infer extra steps, turns, timestamps, model, grades, or
+parent links from the history.
+
+During collection, an invalid or empty history raises `ValueError`; invalid messages identify
+both the file and message index. Missing files raise `FileNotFoundError`. The bounded source
+emits one `Closed` with the history key after each file, on each table.
 
 ### Sources define the tables
 

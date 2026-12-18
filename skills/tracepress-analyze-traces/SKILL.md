@@ -1,6 +1,6 @@
 ---
 name: tracepress-analyze-traces
-description: Analyze agent traces (Harbor jobs, ATIF trajectories) with TracePress, LLM-powered map/reduce in Python. Use when asked to find failure modes, summarize or compare agent runs, explain why trials failed, or dig into steps, trials, tasks or benchmarks of agent traces.
+description: Analyze agent traces (Harbor jobs, ATIF trajectories, DSPy RLM histories) with TracePress, LLM-powered map/reduce in Python. Use when asked to find failure modes, summarize or compare agent runs, explain why trials failed, or dig into steps, trials, tasks or benchmarks of agent traces.
 ---
 
 # Analyzing agent traces with TracePress
@@ -98,6 +98,15 @@ For live or streamed traces, use the `tracepress-stream-traces` skill instead.
    `tp.read.atif(path)` reads ATIF trajectories (`trajectories`, `steps`, `tool_calls`): a `.json`
    file per trajectory, a `.jsonl` bundle with one per line, a directory of either, or a glob.
    Images in tool results are replaced with `[image omitted]`.
+
+   `tp.read.dspy(path)` reads one native DSPy 3.5 `dspy.RLM` history per JSON file (save it with
+   `result.history.model_dump_json()`). Use a file, recursive directory, glob or list of files.
+   Don't sort the JSON keys: their positions around `repl_entry` separate inputs from outputs.
+   `histories` has `n_steps`, `n_executions` and final `outputs`; `steps` has one row per
+   message (`history > step`). For local inspection, use
+   `src.steps.filter(lambda r: r.kind == "entry").select("code", "observation").collect()`.
+   The repo's `uv run python examples/explore_dspy.py histories/` summarizes these histories
+   offline. Histories can contain sensitive data; `--analyze` sends selected fields to OpenAI.
 
    Other sources, all with `steps` and `tool_calls` tables in the same step columns (so
    the same signatures work), plus `is_error` on each call:

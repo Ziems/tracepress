@@ -1,6 +1,6 @@
 ---
 title: Load trace sources
-description: "Read traces from Harbor, ATIF, Claude Code, Codex, OpenTelemetry, or your own source."
+description: "Read traces from Harbor, ATIF, Claude Code, Codex, DSPy RLM, OpenTelemetry, or your own source."
 ---
 
 Every source exposes one or more named **tables** as attributes (`src.steps`) or via
@@ -54,6 +54,69 @@ src.tool_calls  # project > session > step > call: name, arguments, result, is_e
 
 For Claude Code, `subagents=False` drops subagent sidechains and `inherited=True` keeps steps
 copied from an earlier resumed/forked session.
+
+## DSPy RLM histories
+
+Save one native DSPy 3.5 `dspy.RLM` history per JSON file. TracePress is not needed to save it:
+
+```python
+from pathlib import Path
+
+# result is the prediction returned by your dspy.RLM call.
+path = Path("histories/run.json")
+path.parent.mkdir(parents=True, exist_ok=True)
+path.write_text(result.history.model_dump_json(), encoding="utf-8")
+```
+
+Don't sort the JSON keys: fields before `repl_entry` are inputs and fields after it are outputs.
+
+```python
+import tracepress as tp
+
+src = tp.read.dspy("histories/")
+executions = src.steps.filter(lambda row: row.kind == "entry")
+rows = executions.select("iteration", "code", "observation").collect()
+```
+
+| Table | Key | Columns |
+|---|---|---|
+| `histories` | `history` (file path) | `n_steps` (all messages), `n_executions` (`entry` messages), `outputs` (final message's output fields, or `{}`) |
+| `steps` | `history > step` (one-based message order) | `kind`, `iteration`, `variables_info`, `inputs`, `outputs`, `code`, and the shared step columns |
+
+Each step is an `entry` or `extract_fallback` and has `source="agent"`. Entries put the code
+in `message` and the interpreter output, including any error, in `observation`.
+Use `row.get("inputs")` for the step's input fields; `row.inputs()` is for lineage.
+Inline base64 media URLs are replaced with `[media omitted]`.
+Fallback steps use the JSON text of their output fields as `message`. `iteration` keeps the
+native label (such as `"2/5"`) when present. `inputs` and `outputs` keep JSON types; a missing
+field is not the same as `false` or `0`. `iteration` and `variables_info` are separate columns.
+The reader doesn't create user steps, reconstruct turns, or infer timestamps, models, grades,
+or parent links.
+
+Pass a JSON file, a directory (searched recursively for `*.json`), a glob or a list of files.
+Empty histories and malformed or non-RLM messages are rejected during collection with `ValueError`;
+message errors include the file and message index. Missing files raise `FileNotFoundError`.
+
+Collecting and filtering rows runs locally without an LM. Histories can contain sensitive
+inputs, code, reasoning and interpreter output. Review the fields before sharing them or
+passing them to an LM.
+
+From the TracePress repo, run `uv run python examples/explore_dspy.py path [--metadata FILE] [--analyze] [--lm MODEL]`.
+The [explorer](https://github.com/Ziems/tracepress/blob/main/examples/explore_dspy.py)
+summarizes saved histories offline by default.
+
+To try the [published histories](https://huggingface.co/datasets/jucamohedano/dspy-rlm-graphwalks-traces):
+
+```bash
+hf download jucamohedano/dspy-rlm-graphwalks-traces --type dataset --local-dir out/graphwalks-traces
+uv run python examples/explore_dspy.py out/graphwalks-traces/histories --metadata out/graphwalks-traces/metadata.json
+```
+
+To inspect the lineage of an analysis result and see the original code behind it, run:
+
+```bash
+uv run python examples/explore_dspy.py out/graphwalks-traces/histories --metadata out/graphwalks-traces/metadata.json --analyze --verbose
+```
 
 ## OpenTelemetry
 
