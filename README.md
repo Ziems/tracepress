@@ -148,7 +148,7 @@ For the Harbor examples, use a job such as one from
 
 | Task | Examples |
 |---|---|
-| DSPy RLM | [Inspect saved histories](examples/explore_dspy.py) |
+| DSPy RLM | [Download published GraphWalks traces](https://huggingface.co/datasets/jucamohedano/dspy-rlm-graphwalks-traces) and [explore them offline](examples/explore_dspy.py). Add `--analyze --verbose` to see lineage and original code. |
 | Failure analysis | [Failure modes per task](https://github.com/Ziems/tracepress/blob/main/examples/failure_modes.py) |
 | Live monitoring | [Running notes per trial](https://github.com/Ziems/tracepress/blob/main/examples/live_monitor.py), [Pipelines on a server](https://docs.tracepress.ai/guides/live#keep-pipelines-running-on-a-server) |
 | Prompt tuning | [GEPA on step kinds](https://github.com/Ziems/tracepress/blob/main/examples/optimize_step_kinds.py) |

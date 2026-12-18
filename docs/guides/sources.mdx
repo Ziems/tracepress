@@ -99,10 +99,24 @@ message errors include the file and message index. Missing files raise `FileNotF
 
 Collecting and filtering rows runs locally without an LM. Histories can contain sensitive
 inputs, code, reasoning and interpreter output. Review the fields before sharing them or
-passing them to an LM. From the TracePress repo, run
-`uv run python examples/explore_dspy.py histories/` for an offline summary. The optional
-`--analyze` flag sends selected fields to OpenAI. See
-[`examples/explore_dspy.py`](https://github.com/Ziems/tracepress/blob/main/examples/explore_dspy.py).
+passing them to an LM.
+
+From the TracePress repo, run `uv run python examples/explore_dspy.py path [--metadata FILE] [--analyze] [--lm MODEL]`.
+The [explorer](https://github.com/Ziems/tracepress/blob/main/examples/explore_dspy.py)
+summarizes saved histories offline by default.
+
+To try the [published histories](https://huggingface.co/datasets/jucamohedano/dspy-rlm-graphwalks-traces):
+
+```bash
+hf download jucamohedano/dspy-rlm-graphwalks-traces --type dataset --local-dir out/graphwalks-traces
+uv run python examples/explore_dspy.py out/graphwalks-traces/histories --metadata out/graphwalks-traces/metadata.json
+```
+
+To inspect the lineage of an analysis result and see the original code behind it, run:
+
+```bash
+uv run python examples/explore_dspy.py out/graphwalks-traces/histories --metadata out/graphwalks-traces/metadata.json --analyze --verbose
+```
 
 ## OpenTelemetry
 
