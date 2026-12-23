@@ -147,3 +147,190 @@ def test_atif_explicit_paths_keep_partial_documents(tmp_path):
     path.write_text('{"session_id": "partial"}')
     for selection in (path, [path], str(tmp_path / "*.json")):
         assert [r.trajectory for r in tp.read.atif(selection).trajectories.collect()] == ["partial"]
+
+
+def test_atif_v2_jsonl_reader(tmp_path):
+    import json
+
+    atif_v2 = tmp_path / "sample.atif.jsonl"
+    records = [
+        {"type": "meta", "meta": {"schema_version": "ATIF-v2.0", "document_type": "trajectories"}},
+        {
+            "type": "trajectory",
+            "trajectory_id": "traj-0001",
+            "trajectory": {
+                "agent": {"name": "claude-code", "model_name": "claude-sonnet"},
+                "final_metrics": {"total_cost_usd": 0.02},
+                "step_count": 2,
+            },
+        },
+        {
+            "type": "step",
+            "trajectory_id": "traj-0001",
+            "step": {
+                "step_id": 1,
+                "source": "user",
+                "content": [
+                    {"type": "text", "text": "Fix the failing test"},
+                    {"type": "image", "source": {"media_type": "image/png", "path": "shot.png"}},
+                ],
+            },
+        },
+        {
+            "type": "step",
+            "trajectory_id": "traj-0001",
+            "step": {
+                "step_id": 2,
+                "source": "agent",
+                "stop_reason": "tools",
+                "content": [
+                    {"type": "reasoning", "text": "Run the suite first"},
+                    {"type": "thinking", "thinking": "Check failures"},
+                    {"type": "text", "text": "Running pytest"},
+                    {"type": "action", "action_id": "act-1"},
+                    {"type": "action", "action_id": "act-2"},
+                ],
+                "actions": [
+                    {
+                        "action_id": "act-1",
+                        "type": "tool_call",
+                        "name": "Bash",
+                        "errored": True,
+                        "arguments": {"command": "pytest"},
+                        "output": [
+                            {"type": "text", "text": "1 failed"},
+                            {"type": "image", "source": {"media_type": "image/png", "path": "err.png"}},
+                        ],
+                    },
+                    {
+                        "action_id": "act-2",
+                        "name": "Status",
+                        "output": "clean",
+                    },
+                ],
+            },
+        },
+    ]
+    atif_v2.write_text("\n".join(json.dumps(r) for r in records) + "\n")
+
+    for target in (atif_v2, tmp_path):
+        src = tp.read.atif(target)
+        trajs = src.trajectories.collect()
+        assert [(r.trajectory, r.agent, r.model, r.n_steps, r.final_metrics) for r in trajs] == [
+            ("traj-0001", "claude-code", "claude-sonnet", 2, {"total_cost_usd": 0.02})
+        ]
+        steps = src.steps.collect()
+        assert [(s.source, s.message, s.reasoning) for s in steps] == [
+            ("user", f"Fix the failing test\n{IMAGE_PLACEHOLDER}", None),
+            ("agent", "Running pytest", "Run the suite first\nCheck failures"),
+        ]
+        calls = src.tool_calls.collect()
+        assert [(c.name, c.arguments, c.result) for c in calls] == [
+            ("Bash", {"command": "pytest"}, f"1 failed\n{IMAGE_PLACEHOLDER}"),
+            ("Status", None, "clean"),
+        ]
+
+
+def test_atif_v2_jsonl_interleaved_and_edge_cases(tmp_path):
+    import json
+
+    meta_only = tmp_path / "empty_meta.atif.jsonl"
+    meta_only.write_text(
+        json.dumps({"type": "meta", "meta": {"schema_version": "ATIF-v2.0", "document_type": "trajectories"}}) + "\n"
+    )
+    assert tp.read.atif(meta_only).trajectories.collect() == []
+
+    stream = tmp_path / "interleaved.atif.jsonl"
+    records = [
+        {"type": "meta", "meta": {"schema_version": "ATIF-v2.0", "document_type": "trajectories"}},
+        {
+            "type": "trajectory",
+            "trajectory_id": "traj-root",
+            "trajectory": {"session_id": "shared-sess", "agent": {"name": "codex", "model_name": "gpt-5"}},
+        },
+        {
+            "type": "trajectory",
+            "trajectory_id": "traj-sub",
+            "trajectory": {"session_id": "shared-sess", "agent": {"name": "codex", "model_name": "gpt-5-mini"}},
+        },
+        {
+            "type": "trajectory",
+            "trajectory_id": "traj-empty",
+            "trajectory": {"agent": {"name": "codex"}},
+        },
+        {
+            "type": "step",
+            "trajectory_id": "traj-root",
+            "step": {"step_id": 1, "source": "user", "content": [{"type": "text", "text": "root-1"}]},
+        },
+        {
+            "type": "step",
+            "trajectory_id": "traj-sub",
+            "step": {"step_id": 1, "source": "user", "content": [{"type": "text", "text": "sub-1"}]},
+        },
+        {
+            "type": "step",
+            "trajectory_id": "traj-root",
+            "step": {"step_id": 2, "source": "agent", "content": [{"type": "text", "text": "root-2"}]},
+        },
+        {
+            "type": "step",
+            "trajectory_id": "traj-headerless",
+            "step": {"step_id": 1, "source": "user", "content": [{"type": "text", "text": "orphan"}]},
+        },
+    ]
+    stream.write_text("\n".join(json.dumps(r) for r in records) + "\n")
+
+    for target in (stream, tmp_path):
+        src = tp.read.atif(target)
+        trajs = src.trajectories.collect()
+        assert [(r.trajectory, r.agent, r.model, r.n_steps) for r in trajs] == [
+            ("traj-empty", "codex", None, 0),
+            ("traj-headerless", None, None, 1),
+            ("traj-root", "codex", "gpt-5", 2),
+            ("traj-sub", "codex", "gpt-5-mini", 1),
+        ]
+        steps = src.steps.collect()
+        assert [(s.trajectory, s.step, s.message) for s in steps] == [
+            ("traj-headerless", 1, "orphan"),
+            ("traj-root", 1, "root-1"),
+            ("traj-root", 2, "root-2"),
+            ("traj-sub", 1, "sub-1"),
+        ]
+
+
+def test_atif_v2_single_json_document(tmp_path):
+    import json
+
+    doc = {
+        "schema_version": "ATIF-v2.0",
+        "trajectory_id": "traj-json-1",
+        "agent": {"name": "claude-code", "model_name": "claude-sonnet"},
+        "steps": [
+            {"step_id": 1, "source": "user", "content": [{"type": "text", "text": "Inspect repo"}]},
+            {
+                "step_id": 2,
+                "source": "agent",
+                "content": [
+                    {"type": "reasoning", "text": "List files"},
+                    {"type": "action", "action_id": "a1"},
+                ],
+                "actions": [{"action_id": "a1", "name": "List", "output": [{"type": "text", "text": "README.md"}]}],
+            },
+        ],
+    }
+    path = tmp_path / "trajectory.json"
+    path.write_text(json.dumps(doc))
+
+    for target in (path, tmp_path):
+        src = tp.read.atif(target)
+        assert [(r.trajectory, r.agent, r.n_steps) for r in src.trajectories.collect()] == [
+            ("traj-json-1", "claude-code", 2)
+        ]
+        steps = src.steps.collect()
+        assert [(s.source, s.message, s.reasoning) for s in steps] == [
+            ("user", "Inspect repo", None),
+            ("agent", None, "List files"),
+        ]
+        calls = src.tool_calls.collect()
+        assert [(c.name, c.arguments, c.result) for c in calls] == [("List", None, "README.md")]

@@ -30,31 +30,123 @@ def clean_content(content: Any) -> Any:
     return content
 
 
+def _clean_v2_content(content: Any) -> tuple[str | None, str | None]:
+    """Split ATIF v2.0 `content` parts into `(message, reasoning)` strings."""
+    if not isinstance(content, list):
+        cleaned = clean_content(content)
+        return (cleaned if isinstance(cleaned, str) else None), None
+    text_parts: list[str] = []
+    reasoning_parts: list[str] = []
+    for block in content:
+        if not isinstance(block, dict):
+            if isinstance(block, str) and block:
+                text_parts.append(block)
+            continue
+        btype = block.get("type")
+        if btype == "action":
+            continue
+        if btype == "image":
+            text_parts.append(IMAGE_PLACEHOLDER)
+        elif btype in ("reasoning", "thinking"):
+            txt = block.get("text") or block.get("thinking")
+            if isinstance(txt, str) and txt:
+                reasoning_parts.append(txt)
+        elif isinstance(block.get("text"), str) and block["text"]:
+            text_parts.append(block["text"])
+    return ("\n".join(text_parts) or None), ("\n".join(reasoning_parts) or None)
+
+
+def _is_atif_v2_record(record: Any) -> bool:
+    if not isinstance(record, dict):
+        return False
+    rtype = record.get("type")
+    if rtype == "meta":
+        meta = record.get("meta")
+        return isinstance(meta, dict) and str(meta.get("schema_version", "")).startswith("ATIF-v2")
+    return rtype in ("trajectory", "step") and isinstance(record.get("trajectory_id"), str)
+
+
+def _assemble_atif_v2(records: list[dict[str, Any]]) -> list[dict[str, Any]] | None:
+    """Reassemble ATIF v2.0 record-stream JSONL (`meta`/`trajectory`/`step`) into trajectory dicts.
+
+    Returns `None` when `records` are not ATIF v2.0 stream records so v1.x JSONL passes through unchanged.
+    """
+    if not any(_is_atif_v2_record(r) for r in records):
+        return None
+
+    trajectories: dict[str, dict[str, Any]] = {}
+    for rec in records:
+        if not isinstance(rec, dict):
+            continue
+        rtype = rec.get("type")
+        tid = rec.get("trajectory_id")
+        if not isinstance(tid, str) or not tid:
+            continue
+        if rtype == "trajectory":
+            raw_body = rec.get("trajectory")
+            body: dict[str, Any] = raw_body if isinstance(raw_body, dict) else {}
+            entry = trajectories.setdefault(tid, {"trajectory_id": tid, "session_id": tid, "steps": []})
+            entry.update({k: v for k, v in body.items() if k not in ("steps", "trajectory_id")})
+            entry["trajectory_id"] = tid
+            entry.setdefault("steps", [])
+        elif rtype == "step":
+            step = rec.get("step")
+            if not isinstance(step, dict):
+                continue
+            entry = trajectories.setdefault(tid, {"trajectory_id": tid, "session_id": tid, "steps": []})
+            entry["steps"].append(step)
+    return list(trajectories.values())
+
+
 def step_rows(trajectory: dict, prefix: Key, carried: dict[str, Any]) -> list[tuple[Row, list[Row]]]:
-    """Each step as a row, paired with its tool-call rows."""
+    """Each step as a row, paired with its tool-call rows (supports ATIF v1.x and ATIF v2.0)."""
     out = []
     for step in trajectory.get("steps", []):
         key = (*prefix, ("step", step["step_id"]))
-        results = {
-            r.get("source_call_id"): clean_content(r.get("content"))
-            for r in (step.get("observation") or {}).get("results", [])
-        }
         calls = []
-        for call in step.get("tool_calls") or []:
-            calls.append(
-                {
-                    "id": call.get("tool_call_id"),
-                    "name": call.get("function_name"),
-                    "arguments": call.get("arguments"),
-                    "result": results.pop(call.get("tool_call_id"), None),
-                }
-            )
-        unmatched = [str(v) for v in results.values() if v is not None]
+        if "actions" in step and isinstance(step.get("actions"), list):
+            for act in step.get("actions") or []:
+                if not isinstance(act, dict):
+                    continue
+                output_parts = act.get("output")
+                result_val = clean_content(output_parts) if output_parts else None
+                calls.append(
+                    {
+                        "id": act.get("action_id"),
+                        "name": act.get("name"),
+                        "arguments": act.get("arguments"),
+                        "result": result_val,
+                    }
+                )
+            unmatched: list[str] = []
+        else:
+            results = {
+                r.get("source_call_id"): clean_content(r.get("content"))
+                for r in (step.get("observation") or {}).get("results", [])
+            }
+            for call in step.get("tool_calls") or []:
+                calls.append(
+                    {
+                        "id": call.get("tool_call_id"),
+                        "name": call.get("function_name"),
+                        "arguments": call.get("arguments"),
+                        "result": results.pop(call.get("tool_call_id"), None),
+                    }
+                )
+            unmatched = [str(v) for v in results.values() if v is not None]
+
+        if step.get("message") is not None or "content" not in step:
+            message = clean_content(step.get("message"))
+            reasoning = step.get("reasoning_content")
+        else:
+            message, v2_reasoning = _clean_v2_content(step.get("content"))
+            reasoning = step.get("reasoning_content") or v2_reasoning
+
         values = {
             **carried,
             "source": step.get("source"),
-            "message": clean_content(step.get("message")),
-            "reasoning": step.get("reasoning_content"),
+            "message": message,
+            "reasoning": reasoning,
             "tool_calls": calls,
             "observation": "\n".join(unmatched) or None,
             "model_name": step.get("model_name"),
@@ -78,17 +170,19 @@ async def load_json(path: Path) -> dict:
 
 
 async def load_jsonl(path: Path) -> list[dict]:
-    """One trajectory per line, as in exported trajectory bundles."""
+    """One trajectory per line (ATIF v1.x), or record-stream JSONL (`meta`/`trajectory`/`step`, ATIF v2.0)."""
 
     def read() -> list[dict]:
         with path.open() as f:
-            return [json.loads(line) for line in f if line.strip()]
+            records = [json.loads(line) for line in f if line.strip()]
+        assembled = _assemble_atif_v2(records)
+        return assembled if assembled is not None else records
 
     return await asyncio.to_thread(read)
 
 
 class ATIFSource(Source):
-    """ATIF trajectories: one per .json file, or one per line of a .jsonl file.
+    """ATIF trajectories: .json files, one-per-line v1.x .jsonl, or v2.0 record-stream .jsonl.
 
     Levels: trajectory > step (> call).
     """
@@ -109,7 +203,7 @@ class ATIFSource(Source):
         }
 
     def trajectory_id(self, path: Path, data: dict) -> str:
-        return data.get("session_id") or str(path)
+        return data.get("trajectory_id") or data.get("session_id") or str(path)
 
     async def documents(self) -> AsyncIterator[tuple[Path, dict]]:
         for path in self.paths:
