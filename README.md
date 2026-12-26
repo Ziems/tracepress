@@ -79,7 +79,7 @@ npx skills add Ziems/tracepress
 ```
 
 **Works with:** [Harbor](https://github.com/harbor-framework/harbor) jobs, ATIF trajectories,
-Claude Code and Codex sessions, and OpenTelemetry (GenAI conventions, OpenInference, OpenLLMetry),
+Claude Code and Codex sessions, DSPy RLM histories, and OpenTelemetry (GenAI conventions, OpenInference, OpenLLMetry),
 from files or live. **Models:** OpenRouter, Portkey, TypeSafe's Jev, locally hosted models
 (Ollama, vLLM), or anything DSPy supports.
 
@@ -147,6 +147,7 @@ on your own Harbor job, such as one from
 
 | Task | Examples |
 |---|---|
+| DSPy RLM | [Download published GraphWalks traces](https://huggingface.co/datasets/jucamohedano/dspy-rlm-graphwalks-traces) and [explore them offline](examples/explore_dspy.py). Add `--analyze --verbose` to see lineage and original code. |
 | Failure analysis | [Failure modes per task](https://github.com/Ziems/tracepress/blob/main/examples/failure_modes.py) |
 | Live monitoring | [Running notes per trial](https://github.com/Ziems/tracepress/blob/main/examples/live_monitor.py), [Pipelines on a server](https://docs.tracepress.ai/guides/live#keep-pipelines-running-on-a-server) |
 | Prompt tuning | [GEPA on step kinds](https://github.com/Ziems/tracepress/blob/main/examples/optimize_step_kinds.py) |

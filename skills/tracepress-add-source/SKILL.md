@@ -1,6 +1,6 @@
 ---
 name: tracepress-add-source
-description: Add support for a new agent-trace format to TracePress by writing a source (e.g. DSPy, ChatGPT exports, Inspect AI logs, another coding agent's sessions, or a custom log format). Use when asked to load traces TracePress can't read yet or turn some trace data into TracePress tables.
+description: Add support for a new agent-trace format to TracePress by writing a source (e.g. ChatGPT exports, Inspect AI logs, another coding agent's sessions, or a custom log format). Use when asked to load traces TracePress can't read yet or turn some trace data into TracePress tables.
 ---
 
 # Writing a TracePress source
@@ -9,6 +9,7 @@ A source turns a trace format into named tables of rows, and says when each grou
 complete. The engine knows nothing about specific formats. Hierarchy, tables and closure are all
 the source's choice. Existing sources to copy from:
 - `src/tracepress/sources/atif.py`: ATIF trajectories (simple, two levels)
+- `src/tracepress/sources/dspy.py`: native DSPy RLM histories (one JSON object per file)
 - `src/tracepress/sources/harbor.py`: Harbor jobs (four levels, several tables)
 - `src/tracepress/sources/sessions.py` + `claude_code.py` / `codex.py`: one `.jsonl` per
   session, a shared base class, steps in the shared step columns
@@ -19,7 +20,7 @@ the source's choice. Existing sources to copy from:
 
 ## When to use
 
-- A user has traces in a format with no reader (e.g. DSPy, ChatGPT exports, Inspect AI, etc.;
+- A user has traces in a format with no reader (e.g. ChatGPT exports, Inspect AI, etc.;
   see "Planned sources" in `docs/SPEC.md`).
 - Turning a one-off log format into TracePress tables.
 
