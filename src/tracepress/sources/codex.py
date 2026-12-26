@@ -108,6 +108,11 @@ def _output(value: Any) -> tuple[str | None, bool | None]:
         code = (parsed.get("metadata") or {}).get("exit_code")
         return parsed["output"], (code != 0) if code is not None else None
     match = re.match(r"Exit code: (-?\d+)", value)
+    if not match:
+        # exec_command and write_stdin put the status after the wall time, before any command output.
+        match = re.match(
+            r"(?:Chunk ID: [^\n]+\n)?Wall time: \d+(?:\.\d+)? seconds\nProcess exited with code (-?\d+)\n", value
+        )
     return value, (int(match.group(1)) != 0) if match else None
 
 
