@@ -240,3 +240,231 @@ def test_native_image_preserves_other_inputs(tmp_path):
     path = write_history(tmp_path / "image.json", execution("1/1", "pass", "", inputs=inputs))
     (step,) = tp.read.dspy(path).steps.collect()
     assert step.get("inputs") == {"photos": ["[image omitted]"], "values": [0, 2]}
+
+
+def test_rlm_tool_shaped_input(tmp_path):
+    inputs = {"actions": {"tool_calls": [{"name": "lookup", "args": {"n": 0}}]}}
+    path = write_history(tmp_path / "rlm.json", execution("1/1", "pass", "", inputs=inputs))
+    src = tp.read.dspy(path)
+    (step,) = src.steps.collect()
+    assert step.kind == "entry" and step.get("inputs") == inputs
+    assert src.tool_calls.collect() == []
+
+
+def test_ambiguous_tool_fields(tmp_path):
+    calls = dspy.ToolCalls(tool_calls=[{"name": "lookup", "args": {"n": 0}}])
+    path = write_history(tmp_path / "bad.json", {"actions": calls, "requests": calls})
+    with pytest.raises(ValueError, match="message 1"):
+        tp.read.dspy(path).steps.collect()
+
+
+@pytest.fixture(scope="module")
+def react_history():
+    from dspy.utils import DummyLM
+
+    def lookup(n: int):
+        if n < 0:
+            raise ValueError("negative index")
+        return {"index": n}
+
+    class Verify(dspy.Signature):
+        question: str = dspy.InputField()
+        count: int = dspy.OutputField()
+        verified: bool = dspy.OutputField()
+
+    program = dspy.ReAct(Verify, tools=[lookup], max_iters=1)
+    answers = [
+        {
+            "next_thought": "Check both",
+            "tool_calls": [
+                {"name": "lookup", "args": {"n": -1}},
+                {"name": "lookup", "args": {"n": 0}},
+            ],
+        },
+        {"next_thought": "Partial", "tool_calls": [{"name": "submit", "args": {"count": 1, "verified": False}}]},
+        {"next_thought": "None", "tool_calls": [{"name": "submit", "args": {"count": 0, "verified": True}}]},
+    ]
+    with dspy.context(lm=DummyLM(answers)):
+        first = program(question="Both?")
+        result = program(question="Negative?", history=first.history)
+    return result.history.model_dump_json()
+
+
+def test_native_react(tmp_path, react_history):
+    path = tmp_path / "react.json"
+    path.write_text(react_history, encoding="utf-8")
+    src = tp.read.dspy(path)
+    (history,) = src.histories.collect()
+    assert history.values == {"n_steps": 3, "n_executions": 0, "outputs": {"count": 0, "verified": True}}
+    steps = src.steps.collect()
+    first, forced, continued = steps
+    assert all(r.kind == "tools" and r.source == "agent" and r.observation is None for r in steps)
+    for step, original in zip(steps, json.loads(react_history)["messages"], strict=True):
+        del original["tool_calls"]
+        assert step.fields == original
+    assert first.reasoning == "Check both" and first.message is None and first.outputs == {}
+    assert first.get("inputs") == {"question": "Both?"}
+    assert forced.get("inputs") == {} and forced.turn_budget.startswith("No turns remain")
+    assert forced.outputs == json.loads(forced.message) == {"count": 1, "verified": False}
+    assert continued.get("inputs") == {"question": "Negative?"}
+    assert continued.outputs == history.outputs == {"count": 0, "verified": True}
+    assert type(history.outputs["count"]) is int and forced.outputs["verified"] is False
+
+    calls = src.tool_calls.collect()
+    failed, recovered, submit, last = calls
+    assert failed.call_id == last.call_id
+    assert failed.is_error is True and "negative index" in failed.result
+    assert recovered.name == "lookup" and recovered.arguments == {"n": 0}
+    assert recovered.result == {"index": 0} and recovered.is_error is False
+    assert submit.name == last.name == "submit"
+    assert submit.arguments == submit.result == forced.outputs
+    assert last.result == continued.outputs
+    assert [(r.step, r.call) for r in calls] == [(1, 0), (1, 1), (2, 0), (3, 0)]
+    for row in calls:
+        step = steps[row.step - 1]
+        assert row.key == (*step.key, ("call", row.call)) and row.timestamp is None
+        assert step.tool_calls[row.call] == {
+            "id": row.call_id,
+            "name": row.name,
+            "arguments": row.arguments,
+            "result": row.result,
+            "is_error": row.is_error,
+        }
+
+
+def test_react_result_order_and_replay(tmp_path, histories, react_history):
+    turn = json.loads(react_history)["messages"][0]
+    del turn["turn_budget"]
+    turn["tool_calls"]["tool_call_results"]["tool_call_results"].reverse()
+    path = write_history(tmp_path / "react.json", turn)
+    src = tp.read.dspy(tmp_path)
+    assert sorted(r.n_executions for r in src.histories.collect()) == [0, 1, 3]
+    assert tp.read.dspy(path).steps.collect()[0].turn_budget is None
+    calls = src.tool_calls.collect()
+    assert [r.is_error for r in calls] == [True, False]
+    assert tp.replay(src, seed=2, shuffle_within=4, duplicates=0.5).tool_calls.collect() == calls
+
+
+def test_request_only_predict_and_cot(tmp_path):
+    from dspy.utils import DummyLM
+
+    class Query(dspy.Signature):
+        question: str = dspy.InputField()
+        actions: dspy.ToolCalls = dspy.OutputField()
+
+    answers = [
+        {"actions": [{"name": "lookup", "args": {"n": 0}}]},
+        {"plan": "Verify", "reasoning": "Verify", "actions": [{"name": "lookup", "args": {"n": 1}}]},
+    ]
+    with dspy.context(lm=DummyLM(answers), adapter=dspy.ChatAdapter()):
+        predict = dspy.Predict(Query)(question="First?")
+        cot = dspy.ChainOfThought(Query)(question="Again?")
+    path = write_history(
+        tmp_path / "tools.json",
+        {"question": "First?", **predict.toDict()},
+        {"question": "Again?", **cot.toDict()},
+    )
+    src = tp.read.dspy(path)
+    (history,) = src.histories.collect()
+    steps = src.steps.collect()
+    assert history.outputs == {}
+    assert [s.fields for s in steps] == [{"question": "First?"}, {"question": "Again?", "reasoning": "Verify"}]
+    assert all(s.kind == "tools" and s.get("inputs") == {} and s.reasoning is None for s in steps)
+    assert [(r.step, r.arguments, r.call_id, r.result, r.is_error) for r in src.tool_calls.collect()] == [
+        (1, {"n": 0}, None, None, None),
+        (2, {"n": 1}, None, None, None),
+    ]
+
+    async def closes():
+        return [event async for event in src.events("tool_calls") if isinstance(event, Closed)]
+
+    assert asyncio.run(closes()) == [Closed(step.key) for step in steps] + [Closed(history.key)]
+
+
+def test_partial_results(tmp_path, react_history):
+    first, _, submit = json.loads(react_history)["messages"]
+    tools = first["tool_calls"]
+    results = tools["tool_call_results"]["tool_call_results"]
+    results.pop(0)
+    results[0]["value"] = None
+    pending = submit["tool_calls"]["tool_calls"][0]
+    del pending["id"]
+    turn = {"tool_calls": {"tool_calls": [pending]}}
+    src = tp.read.dspy(write_history(tmp_path / "partial.json", turn, first))
+    (history,) = src.histories.collect()
+    assert history.outputs == {}
+    start, end = src.steps.collect()
+    assert start.kind == end.kind == "tools" and start.outputs == {}
+    request, missing, success = src.tool_calls.collect()
+    assert request.name == "submit" and request.call_id is None and request.is_error is None
+    assert missing.result is None and missing.is_error is None
+    assert success.result is None and success.is_error is False
+
+
+@pytest.mark.parametrize("problem", ["no_id", "name", "duplicate", "unmatched", "duplicate_call", "mixed"])
+def test_bad_react_turn(tmp_path, react_history, problem):
+    first, _, submit = json.loads(react_history)["messages"]
+    tools = first["tool_calls"]
+    results = tools["tool_call_results"]["tool_call_results"]
+    if problem == "no_id":
+        del results[0]["call_id"]
+    elif problem == "name":
+        results[0]["name"] = "other"
+    elif problem == "duplicate":
+        results.append(results[0])
+    elif problem == "unmatched":
+        results[0]["call_id"] = "unknown"
+    elif problem == "duplicate_call":
+        tools["tool_calls"][1]["id"] = tools["tool_calls"][0]["id"]
+    else:
+        first = execution("1/1", "pass", "")
+    path = write_history(tmp_path / "bad.json", submit, first)
+    with pytest.raises(ValueError, match="message 2") as exc:
+        tp.read.dspy(path).steps.collect()
+    assert str(path) in str(exc.value)
+
+
+@pytest.mark.parametrize("problem", ["missing", "mismatch"])
+def test_submit_needs_confirmed_outputs(tmp_path, react_history, problem):
+    turn = json.loads(react_history)["messages"][-1]
+    if problem == "missing":
+        del turn["verified"]
+    else:
+        turn["count"] = False  # Distinct from the submitted integer 0.
+    src = tp.read.dspy(write_history(tmp_path / "submit.json", turn))
+    with pytest.raises(ValueError, match="message 1"):
+        src.steps.collect()
+
+
+@pytest.mark.parametrize("field", ["tool_calls", "actions"])
+def test_standalone_submit_is_not_react(tmp_path, react_history, field):
+    turn = json.loads(react_history)["messages"][-1]
+    del turn["turn_budget"]
+    turn[field] = turn.pop("tool_calls")
+    src = tp.read.dspy(write_history(tmp_path / "standalone.json", turn))
+    (step,) = src.steps.collect()
+    assert step.get("inputs") == step.outputs == {}
+    assert step.fields["count"] == 0 and step.fields["verified"] is True
+    (call,) = src.tool_calls.collect()
+    assert call.name == "submit" and call.result == {"count": 0, "verified": True}
+
+
+def test_tool_call_lineage(tmp_path, react_history):
+    path = tmp_path / "react.json"
+    path.write_text(react_history, encoding="utf-8")
+    counts = (
+        tp.read.dspy(path)
+        .tool_calls.group_by("step")
+        .reduce(lambda rows: {"count": len(rows)}, columns={"count": int})
+        .collect(lineage=True)
+    )
+    assert [r.count for r in counts] == [2, 1, 1]
+    for row in counts:
+        assert [c.key for c in row.inputs()] == [(*row.key, ("call", i)) for i in range(row.count)]
+
+
+@pytest.mark.parametrize("turn", [{"question": "why?", "answer": 1}, {"tool_calls": [{"name": "lookup"}]}])
+def test_no_generic_history_fallback(tmp_path, turn):
+    path = write_history(tmp_path / "bad.json", turn)
+    with pytest.raises(ValueError, match="message 1"):
+        tp.read.dspy(path).steps.collect()
