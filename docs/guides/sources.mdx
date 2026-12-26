@@ -1,6 +1,6 @@
 ---
 title: Load trace sources
-description: "Read traces from Harbor, ATIF, Claude Code, Codex, DSPy RLM, OpenTelemetry, or your own source."
+description: "Read traces from Harbor, ATIF, Claude Code, Codex, DSPy, OpenTelemetry, or your own source."
 ---
 
 Every source exposes one or more named **tables** as attributes (`src.steps`) or via
@@ -55,20 +55,20 @@ src.tool_calls  # project > session > step > call: name, arguments, result, is_e
 For Claude Code, `subagents=False` drops subagent sidechains and `inherited=True` keeps steps
 copied from an earlier resumed/forked session.
 
-## DSPy RLM histories
+## DSPy histories
 
-Save one native DSPy 3.5 `dspy.RLM` history per JSON file. TracePress is not needed to save it:
+Save one native DSPy 3.5 RLM or tool-call history per JSON file. For example:
 
 ```python
 from pathlib import Path
 
-# result is the prediction returned by your dspy.RLM call.
+# result is the prediction returned by your dspy.ReAct or dspy.RLM call.
 path = Path("histories/run.json")
 path.parent.mkdir(parents=True, exist_ok=True)
 path.write_text(result.history.model_dump_json(), encoding="utf-8")
 ```
 
-Don't sort the JSON keys: fields before `repl_entry` are inputs and fields after it are outputs.
+For RLM, don't sort the JSON keys: fields before `repl_entry` are inputs and fields after it are outputs.
 
 ```python
 import tracepress as tp
@@ -76,14 +76,28 @@ import tracepress as tp
 src = tp.read.dspy("histories/")
 executions = src.steps.filter(lambda row: row.kind == "entry")
 rows = executions.select("iteration", "code", "observation").collect()
+failed_calls = src.tool_calls.filter(lambda row: row.is_error).collect()
 ```
 
 | Table | Key | Columns |
 |---|---|---|
 | `histories` | `history` (file path) | `n_steps` (all messages), `n_executions` (`entry` messages), `outputs` (final message's output fields, or `{}`) |
-| `steps` | `history > step` (one-based message order) | `kind`, `iteration`, `variables_info`, `inputs`, `outputs`, `code`, and the shared step columns |
+| `steps` | `history > step` (one-based message order) | `kind`, `iteration`, `variables_info`, `turn_budget`, `fields`, `inputs`, `outputs`, `code`, and the shared step columns |
+| `tool_calls` | `history > step > call` (zero-based request order within a turn) | `call_id`, `name`, `arguments`, `result`, `is_error`, `timestamp` (`None`) |
 
-Each step is an `entry` or `extract_fallback` and has `source="agent"`. Entries put the code
+**Tool turns**, including ReAct, have `kind="tools"`. The native DSPy `ToolCalls` field can
+have any name. `fields` keeps all other fields, including `turn_budget` and `next_thought`
+when present. `next_thought` also appears in `reasoning`. For standalone turns where the
+reader can't distinguish inputs from outputs, use `fields` instead of the empty `inputs`.
+Only a successful ReAct `submit` whose result matches the top-level output fields supplies
+`outputs`.
+
+Each request appears in `steps.tool_calls` and the `tool_calls` table. Results match requests
+by ID within a turn, not by position. A missing result gives `result=None, is_error=None`;
+a successful call can return `None` with `is_error=False`. Duplicate non-null IDs within a
+turn and contradictory results are rejected.
+
+Each **RLM** step is an `entry` or `extract_fallback` and has `source="agent"`. Entries put the code
 in `message` and the interpreter output, including any error, in `observation`.
 Use `row.get("inputs")` for the step's input fields; `row.inputs()` is for lineage.
 Inline base64 media URLs are replaced with `[media omitted]`.
@@ -94,14 +108,41 @@ The reader doesn't create user steps, reconstruct turns, or infer timestamps, mo
 or parent links.
 
 Pass a JSON file, a directory (searched recursively for `*.json`), a glob or a list of files.
-Empty histories and malformed or non-RLM messages are rejected during collection with `ValueError`;
+A directory can contain both formats, but a single history cannot mix them.
+Empty histories and malformed or unsupported messages are rejected during collection with `ValueError`;
 message errors include the file and message index. Missing files raise `FileNotFoundError`.
 
 Collecting and filtering rows runs locally without an LM. Histories can contain sensitive
-inputs, code, reasoning and interpreter output. Review the fields before sharing them or
+inputs, code, reasoning, tool arguments and results, and interpreter output. Review the fields before sharing them or
 passing them to an LM.
 
-From the TracePress repo, run `uv run python examples/explore_dspy.py path [--metadata FILE] [--analyze] [--lm MODEL]`.
+Did a ReAct agent retrieve the supporting pages for the claims it judged correctly?
+To compare page recall with verdict accuracy offline, download the
+[HoVer histories](https://huggingface.co/datasets/jucamohedano/dspy-react-hover-traces)
+and run the example from the TracePress repo:
+
+```bash
+hf download jucamohedano/dspy-react-hover-traces --type dataset --local-dir out/hover-traces
+uv run python examples/explore_dspy_tools.py out/hover-traces/histories --metadata out/hover-traces/metadata.json
+```
+
+The example requires `--metadata`: a JSON object keyed by filename stem with `num_hops`,
+`label` and `supporting_facts` for each claim. Page recall is the fraction of distinct
+supporting titles retrieved per claim. Of 45 claims, the agent judged 31 correctly, but
+retrieved every supporting page for only 8 of those 31. A title match doesn't show whether
+the agent saw or used the supporting sentence.
+
+The published histories keep search result titles instead of passages and omit `next_thought`
+and the original claim. `--analyze` sends queries, returned titles and matching supporting
+titles to the model to summarize search strategies first by history, then by hop count.
+The default model (`openai/gpt-5.4-mini`) requires `OPENAI_API_KEY`; use `--lm` to choose
+another model. Add `--verbose` to trace each summary back to the searches behind it:
+
+```bash
+uv run python examples/explore_dspy_tools.py out/hover-traces/histories --metadata out/hover-traces/metadata.json --analyze --verbose
+```
+
+For RLM histories, from the TracePress repo, run `uv run python examples/explore_dspy.py path [--metadata FILE] [--analyze] [--lm MODEL]`.
 The [explorer](https://github.com/Ziems/tracepress/blob/main/examples/explore_dspy.py)
 summarizes saved histories offline by default.
 

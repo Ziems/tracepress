@@ -291,7 +291,7 @@ Readers live under `tp.read.*` (bounded) and `tp.watch.*` (live).
 | `tp.read.codex` | Codex CLI rollout `.jsonl` | project > session > step | v1 |
 | `tp.read.otel` | OpenTelemetry spans (GenAI, OpenInference, OpenLLMetry) as OTLP JSON | trace > span, trace > step | v1 |
 | `tp.watch.otlp` | Live OTLP/HTTP receiver (protobuf or JSON) | trace > span, trace > step | v1 |
-| `tp.read.dspy` | Native DSPy 3.5 `dspy.RLM` history JSON | history > step | v1 |
+| `tp.read.dspy` | Native DSPy 3.5 RLM or tool-call history JSON | history > step > call | v1 |
 | `tp.read.chatgpt` | ChatGPT conversation exports | conversation > message (branching tree) | planned |
 
 OpenTelemetry and ChatGPT exports are trees of variable depth, not fixed levels. The
@@ -333,7 +333,7 @@ Streaming:
 - `trajectory.json` appears to be written once, when the agent finishes, so live step-level
   streaming would need per-agent log tailing (e.g. Claude Code session `.jsonl`). Later.
 
-### DSPy RLM source
+### DSPy source
 
 `tp.read.dspy(path)` takes one JSON file, a recursively searched directory, a glob, or a list of
 files. Each file contains one nonempty native `result.history.model_dump_json()` object.
@@ -341,9 +341,18 @@ files. Each file contains one nonempty native `result.history.model_dump_json()`
 | Table | Grain | Columns |
 |---|---|---|
 | `histories` | `history` (path string) | `n_steps` (message count), `n_executions` (`entry` count), `outputs` (last message's output fields or `{}`) |
-| `steps` | `history > step` (one-based message ordinal) | `kind` (`entry` or `extract_fallback`), `iteration` (native label or `None`), `variables_info`, `inputs`, `outputs`, `code`, shared step columns |
+| `steps` | `history > step` (one-based message ordinal) | `kind` (`entry`, `extract_fallback` or `tools`), `turn_budget`, `fields`, `iteration` (native label or `None`), `variables_info`, `inputs`, `outputs`, `code`, shared step columns |
+| `tool_calls` | `history > step > call` (zero-based request order within a turn) | `call_id`, `name`, `arguments`, `result`, `is_error`, `timestamp` (`None`) |
 
-Keys before `repl_entry` are inputs; keys after it are outputs. `iteration` and `variables_info`
+A native DSPy `ToolCalls` wrapper under any field name yields one `tools` step per turn.
+`fields` preserves all non-tool fields (`{}` for RLM). `next_thought` supplies `reasoning`.
+Standalone tool turns have `inputs={}` when input and output roles are ambiguous. Only a
+successful ReAct `submit` with matching top-level fields supplies `outputs` and its JSON
+`message`. Requests appear in both `steps.tool_calls` and the `tool_calls` table. Results
+match by ID within a turn. Missing results leave `result` and `is_error` as `None`.
+A history cannot mix tool turns with RLM messages.
+
+For RLM, keys before `repl_entry` are inputs; keys after it are outputs. `iteration` and `variables_info`
 are exposed separately. Input/output dictionaries preserve order and JSON types without filling
 in missing fields. Inline base64 media URLs are omitted. Entries use `code` as `message` and interpreter output as
 `observation`. Fallbacks use the JSON text of `outputs` as `message`. Every step has
