@@ -258,6 +258,29 @@ def test_codex_sessions(codex_dir):
     assert sessions[1].prompt == "Hello"
 
 
+@pytest.mark.parametrize(
+    "output, failed",
+    [
+        ("Chunk ID: a1b2c3\nWall time: 0.0100 seconds\nProcess exited with code 2\nOutput:\nfailed", True),
+        ("Wall time: 0.1000 seconds\nProcess exited with code 0\nOriginal token count: 1\nOutput:\nok", False),
+        ("Wall time: 1.0000 seconds\nProcess running with session ID 42\nOutput:\nProcess exited with code 1", None),
+    ],
+)
+def test_codex_command_exit_status(tmp_path, output, failed):
+    _write(
+        tmp_path / "rollout.jsonl",
+        [
+            _item(1, type="function_call", name="exec_command", arguments='{"cmd": "pytest"}', call_id="c"),
+            _item(2, type="function_call_output", call_id="c", output=output),
+        ],
+    )
+    src = tp.read.codex(tmp_path)
+    (call,) = src.table("tool_calls").collect()
+    assert call.result == output
+    assert call.is_error is failed
+    assert src.table("sessions").collect()[0].n_tool_errors == int(bool(failed))
+
+
 def test_codex_steps(codex_dir):
     src = tp.read.codex(codex_dir, project="/work/app")
     steps = src.table("steps").collect()
