@@ -3,6 +3,7 @@ import json
 
 import dspy
 import pytest
+from dspy.adapters.types.tool import ToolCallResults
 from dspy.primitives.repl_types import EXTRACT_FALLBACK, REPLEntry, build_repl_event
 
 import tracepress as tp
@@ -468,3 +469,117 @@ def test_no_generic_history_fallback(tmp_path, turn):
     path = write_history(tmp_path / "bad.json", turn)
     with pytest.raises(ValueError, match="message 1"):
         tp.read.dspy(path).steps.collect()
+
+
+def test_empty_tool_calls_keeps_step(tmp_path):
+    calls = dspy.ToolCalls(tool_calls=[])
+    path = write_history(tmp_path / "empty.json", {"question": "Nothing to do?", "actions": calls})
+    src = tp.read.dspy(path)
+    (history,) = src.histories.collect()
+    (step,) = src.steps.collect()
+    assert history.values == {"n_steps": 1, "n_executions": 0, "outputs": {}}
+    assert step.kind == "tools" and step.fields == {"question": "Nothing to do?"}
+    assert step.tool_calls == src.tool_calls.collect() == []
+
+
+def test_matches_idless_results_by_unique_name_in_request_order(tmp_path):
+    calls = dspy.ToolCalls(
+        tool_calls=[
+            dspy.ToolCalls.ToolCall(name="lookup", args={"n": 0}),
+            dspy.ToolCalls.ToolCall(id="known", name="lookup", args={"n": 1}),
+            dspy.ToolCalls.ToolCall(name="check", args={}),
+            dspy.ToolCalls.ToolCall(name="pending", args={}),
+        ],
+        tool_call_results=ToolCallResults(
+            tool_call_results=[
+                ToolCallResults.ToolCallResult(name="check", value="failed", is_error=True),
+                ToolCallResults.ToolCallResult(call_id="known", name="lookup", value=1),
+                ToolCallResults.ToolCallResult(name="lookup", value=None),
+            ]
+        ),
+    )
+    path = write_history(tmp_path / "idless.json", {"actions": calls})
+    rows = tp.read.dspy(path).tool_calls.collect()
+    assert [(r.name, r.call_id, r.result, r.is_error) for r in rows] == [
+        ("lookup", None, None, False),
+        ("lookup", "known", 1, False),
+        ("check", None, "failed", True),
+        ("pending", None, None, None),
+    ]
+
+
+@pytest.mark.parametrize("problem", ["ambiguous_request", "ambiguous_result", "wrong_name", "result_only_id"])
+def test_rejects_bad_idless_pairing(tmp_path, problem):
+    requests = [dspy.ToolCalls.ToolCall(name="lookup", args={"n": 0})]
+    results = [ToolCallResults.ToolCallResult(name="lookup", value=None)]
+    if problem == "ambiguous_request":
+        requests.append(dspy.ToolCalls.ToolCall(name="lookup", args={"n": 1}))
+    elif problem == "ambiguous_result":
+        results.append(ToolCallResults.ToolCallResult(name="lookup", value=1))
+    elif problem == "wrong_name":
+        results[0].name = "Lookup"
+    else:
+        results[0].call_id = "known"
+    calls = dspy.ToolCalls(tool_calls=requests, tool_call_results=ToolCallResults(tool_call_results=results))
+    path = write_history(tmp_path / "bad.json", {"actions": calls})
+    with pytest.raises(ValueError, match="message 1") as exc:
+        tp.read.dspy(path).tool_calls.collect()
+    assert str(path) in str(exc.value)
+
+
+@pytest.mark.parametrize(
+    ("field", "budget"),
+    [("tool_calls", "Turn 1 of 1"), ("tool_calls", [1]), ("actions", "Turn 1 of 1 (this is your last turn).")],
+)
+def test_standalone_tool_metadata_stays_in_fields(tmp_path, field, budget):
+    requests = [dspy.ToolCalls.ToolCall(name="submit", args={"value": 0})]
+    calls = dspy.ToolCalls(
+        tool_calls=requests,
+        tool_call_results=ToolCallResults.from_tool_calls_and_values(requests, [{"value": 0}]),
+    )
+    fields = {"turn_budget": budget, "next_thought": {"user": "data"}, "value": 0}
+    path = write_history(tmp_path / "standalone.json", {**fields, field: calls})
+    src = tp.read.dspy(path)
+    (step,) = src.steps.collect()
+    assert step.fields == fields and step.get("inputs") == step.outputs == {}
+    assert step.turn_budget is step.reasoning is step.message is None
+    (call,) = src.tool_calls.collect()
+    assert (call.name, call.result, call.is_error) == ("submit", {"value": 0}, False)
+
+
+def test_native_react_submit_outputs_shadow_metadata(tmp_path):
+    from dspy.utils import DummyLM
+
+    class Collision(dspy.Signature):
+        question: str = dspy.InputField()
+        next_thought: bool = dspy.OutputField()
+        turn_budget: int = dspy.OutputField()
+
+    outputs = {"next_thought": False, "turn_budget": 5}
+    answers = [
+        {
+            "next_thought": "This reasoning is replaced by the submitted output",
+            "tool_calls": [
+                {"name": "submit", "args": {"next_thought": True, "turn_budget": 5}},
+                {"name": "submit", "args": outputs},
+            ],
+        }
+    ]
+    program = dspy.ReAct(Collision, tools=[], max_iters=1)
+    with dspy.context(lm=DummyLM(answers)):
+        result = program(question="What remains?")
+    path = tmp_path / "collision.json"
+    path.write_text(result.history.model_dump_json(), encoding="utf-8")
+    src = tp.read.dspy(path)
+    (step,) = src.steps.collect()
+    (history,) = src.histories.collect()
+    assert step.outputs == history.outputs == json.loads(step.message) == outputs
+    assert step.get("inputs") == {"question": "What remains?"}
+    assert step.fields == {"question": "What remains?", **outputs}
+    assert step.turn_budget is step.reasoning is None
+
+    turn = json.loads(result.history.model_dump_json())["messages"][0]
+    turn["next_thought"] = True
+    bad = write_history(tmp_path / "bad.json", turn)
+    with pytest.raises(ValueError, match="message 1"):
+        tp.read.dspy(bad).steps.collect()
