@@ -57,74 +57,83 @@ def _rlm_step(message: dict) -> dict:
 
 
 def _tool_calls(group: dict) -> list[dict]:
-    """Keep every request, matching recorded results by ID within this turn only."""
+    """Keep request order and match results within this turn only."""
     requests = group["tool_calls"]
     wrapper = group.get("tool_call_results")
     results = [] if wrapper is None else wrapper["tool_call_results"]
-    if not isinstance(requests, list) or not requests or not isinstance(results, list):
-        raise ValueError("expected tool requests and optional results")
-    by_id = {}
-    for result in results:
-        ident = result["call_id"]
-        if not isinstance(ident, str) or not ident or ident in by_id:
-            raise ValueError("missing or duplicate tool result ID")
-        if not isinstance(result["is_error"], bool):
-            raise TypeError("invalid tool error flag")
-        by_id[ident] = result
+    if not isinstance(requests, list) or not isinstance(results, list):
+        raise TypeError("expected tool requests and optional results")
 
     calls = []
-    seen = set()
+    by_id = {}
+    without_id = {}
     for request in requests:
         if not isinstance(request, dict):
             raise TypeError("expected a tool request object")
         ident, name, args = request.get("id"), request["name"], request["args"]
         if not isinstance(name, str) or not name or not isinstance(args, dict):
             raise ValueError("invalid tool request")
-        if ident is not None:
-            if not isinstance(ident, str) or not ident or ident in seen:
-                raise ValueError("invalid or duplicate tool request ID")
-            seen.add(ident)
-        result = by_id.pop(ident, None)
         call = {"id": ident, "name": name, "arguments": args, "result": None, "is_error": None}
-        if result is not None:
-            if result["name"] != name:
-                raise ValueError("tool result name does not match request")
-            call.update(result=result["value"], is_error=result["is_error"])
         calls.append(call)
-    if by_id:
-        raise ValueError("unexpected tool result")
+        if ident is None:
+            without_id.setdefault(name, []).append(call)
+        else:
+            if not isinstance(ident, str) or not ident or ident in by_id:
+                raise ValueError("invalid or duplicate tool request ID")
+            by_id[ident] = call
+
+    for result in results:
+        if not isinstance(result, dict):
+            raise TypeError("expected a tool result object")
+        ident, name = result.get("call_id"), result["name"]
+        if ident is None:
+            # DSPy's ToolCallResults helper preserves null IDs. Never guess by position.
+            candidates = without_id.get(name, [])
+            if len(candidates) != 1:
+                raise ValueError("unmatched or ambiguous tool result without ID")
+            call = candidates[0]
+        else:
+            call = by_id.get(ident)
+            if call is None or call["name"] != name:
+                raise ValueError("tool result does not match request")
+        if call["is_error"] is not None:
+            raise ValueError("duplicate tool result")
+        if not isinstance(result["is_error"], bool):
+            raise TypeError("invalid tool error flag")
+        call.update(result=result["value"], is_error=result["is_error"])
     return calls
 
 
 def _tool_step(message: dict, field: str) -> dict:
     calls = _tool_calls(message[field])
     fields = {k: v for k, v in message.items() if k != field}
-    for key in ("turn_budget", "next_thought"):
-        if key in fields and not isinstance(fields[key], str):
-            raise TypeError(f"invalid {key}")
-
     inputs, outputs = {}, {}
-    # Only ReAct's budgeted turns have a known input/output convention. A
-    # standalone ToolCalls field can use any name, even for a tool named submit.
+    budget = thought = None
     if field == "tool_calls" and "turn_budget" in fields:
-        inputs = {k: v for k, v in fields.items() if k not in ("turn_budget", "next_thought")}
-        # DSPy takes the last successful submit when a turn contains several.
-        for call in calls:
-            if call["name"] == "submit" and call["is_error"] is False:
-                outputs = call["result"]
-        if not isinstance(outputs, dict):
-            raise ValueError("invalid ReAct submission")
-        recorded = {key: inputs.pop(key) for key in outputs if key in inputs}
-        # Compare JSON types too: Python considers False and 0 equal.
-        if json.dumps(recorded, sort_keys=True) != json.dumps(outputs, sort_keys=True):
-            raise ValueError("inconsistent ReAct submission")
+        # ReAct saves the last successful submit and copies its outputs onto the message.
+        submitted = next((c["result"] for c in reversed(calls) if c["name"] == "submit" and c["is_error"] is False), {})
+        marker = fields["turn_budget"]
+        budgeted = isinstance(marker, str) and re.match(r"Turn \d+ of \d+ \(|No turns remain\. Call `submit`", marker)
+        # A signature output can overwrite the budget or thought. Read outputs first.
+        if budgeted or (isinstance(submitted, dict) and "turn_budget" in submitted):
+            if not isinstance(submitted, dict):
+                raise ValueError("invalid ReAct submission")
+            inputs = fields.copy()
+            outputs = {key: inputs.pop(key) for key in submitted if key in inputs}
+            # Compare JSON types too: Python considers False and 0 equal.
+            if json.dumps(outputs, sort_keys=True) != json.dumps(submitted, sort_keys=True):
+                raise ValueError("inconsistent ReAct submission")
+            budget = inputs.pop("turn_budget", None)
+            thought = inputs.pop("next_thought", None)
+            if thought is not None and not isinstance(thought, str):
+                raise TypeError("invalid next_thought")
     return {
         "kind": "tools",
         "fields": fields,
         "inputs": inputs,
         "outputs": outputs,
-        "turn_budget": fields.get("turn_budget"),
-        "reasoning": fields.get("next_thought"),
+        "turn_budget": budget,
+        "reasoning": thought,
         "tool_calls": calls,
         "message": json.dumps(outputs, ensure_ascii=False) if outputs else None,
     }
