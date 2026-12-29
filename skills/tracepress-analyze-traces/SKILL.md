@@ -105,11 +105,14 @@ For live or streamed traces, use the `tracepress-stream-traces` skill instead.
    `histories` has `n_steps`, `n_executions` and final `outputs`; `steps` has one row per
    message (`history > step`). For local inspection, use
    `src.steps.filter(lambda r: r.kind == "entry").select("code", "observation").collect()`.
-   For tool turns (including ReAct), inspect `fields` on `kind="tools"` steps and use
-   `src.tool_calls.filter(lambda r: r.is_error).collect()` for failed requests. A missing
-   result has `is_error=None`, not `False`.
+   For tool turns (including ReAct), inspect `fields` on `kind="tools"` steps, which also keep
+   turns with no requests. Standalone fields named `turn_budget` or `next_thought` stay in
+   `fields` without becoming step metadata. Use `src.tool_calls.filter(lambda r: r.is_error).collect()`
+   for failed calls. A missing result has `is_error=None`, not `False`.
    The repo's `uv run python examples/explore_dspy.py histories/` summarizes RLM histories
-   offline. Histories can contain sensitive data; `--analyze` sends selected fields to OpenAI.
+   offline. For HoVer, use `uv run python examples/explore_dspy_tools.py histories/ --metadata metadata.json`.
+   The offline score summary keeps runs without searches; `--analyze` summarizes searches only.
+   Histories can contain sensitive data; `--analyze` sends selected fields to the configured model.
 
    Other sources, all with `steps` and `tool_calls` tables in the same step columns (so
    the same signatures work), plus `is_error` on each call:

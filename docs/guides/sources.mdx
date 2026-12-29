@@ -55,7 +55,7 @@ src.tool_calls  # project > session > step > call: name, arguments, result, is_e
 For Claude Code, `subagents=False` drops subagent sidechains and `inherited=True` keeps steps
 copied from an earlier resumed/forked session.
 
-## DSPy histories
+## DSPy RLM and ReAct histories
 
 Save one native DSPy 3.5 RLM or tool-call history per JSON file. For example:
 
@@ -85,17 +85,24 @@ failed_calls = src.tool_calls.filter(lambda row: row.is_error).collect()
 | `steps` | `history > step` (one-based message order) | `kind`, `iteration`, `variables_info`, `turn_budget`, `fields`, `inputs`, `outputs`, `code`, and the shared step columns |
 | `tool_calls` | `history > step > call` (zero-based request order within a turn) | `call_id`, `name`, `arguments`, `result`, `is_error`, `timestamp` (`None`) |
 
-**Tool turns**, including ReAct, have `kind="tools"`. The native DSPy `ToolCalls` field can
-have any name. `fields` keeps all other fields, including `turn_budget` and `next_thought`
-when present. `next_thought` also appears in `reasoning`. For standalone turns where the
-reader can't distinguish inputs from outputs, use `fields` instead of the empty `inputs`.
-Only a successful ReAct `submit` whose result matches the top-level output fields supplies
-`outputs`.
+**Tool turns**, including ReAct, have `kind="tools"` even when the native DSPy `ToolCalls`
+wrapper is empty. The wrapper can have any field name. `fields` keeps all other fields.
+For standalone turns, use `fields` instead of the empty `inputs` and `outputs`. Standalone
+fields named `turn_budget` or `next_thought` are not treated as metadata.
 
-Each request appears in `steps.tool_calls` and the `tool_calls` table. Results match requests
-by ID within a turn, not by position. A missing result gives `result=None, is_error=None`;
-a successful call can return `None` with `is_error=False`. Duplicate non-null IDs within a
-turn and contradictory results are rejected.
+The reader recognizes ReAct's `tool_calls` field together with DSPy 3.5's turn-budget text.
+It checks that the last successful `submit` result agrees with the output fields saved on
+that message. DSPy can overwrite its budget or thought with a submitted output of the same
+name. In that case the reader keeps the submitted value in `outputs`, not as step metadata.
+A matching submitted `turn_budget` can therefore identify the convention even when the
+original budget text is gone. A tool named `submit` alone is not enough.
+
+Each request appears in `steps.tool_calls` and the `tool_calls` table. Within a turn, results
+match requests by ID, never by position. If neither side has an ID, a result can match by
+exact tool name only if there is one ID-less request and one ID-less result of that name.
+Ambiguous matches, unmatched results, duplicate IDs and contradictory results are rejected.
+A missing result gives `result=None, is_error=None`; a successful call can return `None`
+with `is_error=False`.
 
 Each **RLM** step is an `entry` or `extract_fallback` and has `source="agent"`. Entries put the code
 in `message` and the interpreter output, including any error, in `observation`.
@@ -126,17 +133,32 @@ hf download jucamohedano/dspy-react-hover-traces --type dataset --local-dir out/
 uv run python examples/explore_dspy_tools.py out/hover-traces/histories --metadata out/hover-traces/metadata.json
 ```
 
-The example requires `--metadata`: a JSON object keyed by filename stem with `num_hops`,
-`label` and `supporting_facts` for each claim. Page recall is the fraction of distinct
-supporting titles retrieved per claim. Of 45 claims, the agent judged 31 correctly, but
-retrieved every supporting page for only 8 of those 31. A title match doesn't show whether
-the agent saw or used the supporting sentence.
+In this dataset, one **history** is one attempt to verify a claim. A **step** is a recorded
+agent turn, which can contain zero or more tool calls. The **hop count** is the number of
+distinct Wikipedia pages needed to check the claim, not the number of searches the agent made.
 
-The published histories keep search result titles instead of passages and omit `next_thought`
-and the original claim. `--analyze` sends queries, returned titles and matching supporting
-titles to the model to summarize search strategies first by history, then by hop count.
-The default model (`openai/gpt-5.4-mini`) requires `OPENAI_API_KEY`; use `--lm` to choose
-another model. Add `--verbose` to trace each summary back to the searches behind it:
+The example reads `num_hops`, `label` and `supporting_facts` from `--metadata`, keyed by
+filename stem. Here's how it scores a run:
+
+1. `filter` keeps `search` requests. `map` extracts the returned `titles` and the subset
+   that match the reference pages (`gold_hits`). An empty list is a valid search result;
+   a failed or missing search result raises an error rather than counting as an empty list.
+2. `group_by("history").reduce(...)` combines all searches for one attempt. It counts each
+   matching title once. Page recall is this count divided by the required page count.
+3. `histories.join(coverage, on="history")` keeps every attempt, including direct submissions
+   with zero searches and zero recall. The example compares the submitted answer with the
+   reference label independently. `both` counts correct answers with all required pages.
+
+For example, `09-2` found both required pages in three searches but submitted the wrong
+verdict. Across 45 claims, 31 verdicts were correct and only 8 of those had full page
+coverage. A title match doesn't establish that the agent saw or used the supporting sentence.
+
+The published histories omit claims, `next_thought` and passage text. With `--analyze`,
+`lm_map` sends each query, returned titles and matching titles to the model to describe
+the search target. `lm_reduce` groups these notes first by history to describe each
+strategy, then by hop count to compare strategies. Runs without searches have no search
+strategy to summarize. The default model (`openai/gpt-5.4-mini`) requires `OPENAI_API_KEY`;
+use `--lm` to choose another model. Add `--verbose` to inspect the searches behind each summary:
 
 ```bash
 uv run python examples/explore_dspy_tools.py out/hover-traces/histories --metadata out/hover-traces/metadata.json --analyze --verbose

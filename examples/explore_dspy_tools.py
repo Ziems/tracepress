@@ -55,21 +55,24 @@ def main():
     def grade(row):
         case = metadata[Path(row.history).stem]
         hops = case["num_hops"]  # Each HoVer hop requires a distinct supporting page.
+        found = row.get("found", 0)
         correct = row.outputs.get("answer") == case["label"]
         return {
             "hops": hops,
-            "recall": row.found / hops,
-            "complete": row.found == hops,
+            "searches": row.get("searches", 0),
+            "recall": found / hops,
+            "complete": found == hops,
             "correct": correct,
-            "both": correct and row.found == hops,
+            "both": correct and found == hops,
         }
 
-    scores = coverage.join(src.histories, on="history").map(
-        grade, columns={"hops": int, "recall": float, "complete": bool, "correct": bool, "both": bool}
+    # Keep direct submissions: a history without searches has no coverage row.
+    scores = src.histories.join(coverage, on="history").map(
+        grade, columns={"hops": int, "searches": int, "recall": float, "complete": bool, "correct": bool, "both": bool}
     )
+    frame = scores.to_pandas()
     print(
-        scores.to_pandas()
-        .groupby("hops")
+        frame.groupby("hops")
         .agg(
             runs=("correct", "size"),
             searches=("searches", "sum"),
@@ -80,7 +83,7 @@ def main():
         )
         .to_string()
     )
-    if not args.analyze:
+    if not args.analyze or not frame["searches"].any():
         return
 
     tp.configure(lm=tp.LM(args.lm, max_tokens=16000, num_retries=1))

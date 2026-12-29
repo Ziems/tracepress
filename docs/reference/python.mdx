@@ -61,10 +61,12 @@ See [Load trace sources](/guides/sources).
 
 Reads one `result.history.model_dump_json()` object per file. `history` is the path string;
 `step` is the one-based ordinal of a message in that file. For RLM, preserve key order around
-`repl_entry`. For native tool turns (including ReAct), `call` is the zero-based request index
-within a step. Each file closes once per table. Invalid or empty histories raise `ValueError`
-during collection; missing files raise `FileNotFoundError`. See
-[DSPy histories](/guides/sources#dspy-histories) for the columns and an offline example.
+`repl_entry`. Native tool turns (including ReAct) keep one step even with no calls. `call` is
+the zero-based request index within a step. Results pair by ID or, when both IDs are absent,
+by exact tool name if the match is unique within that step. Each file closes once per table.
+Invalid or empty histories raise `ValueError` during collection; missing files raise
+`FileNotFoundError`. See [DSPy RLM and ReAct histories](/guides/sources#dspy-rlm-and-react-histories) for the columns
+and an offline example.
 
 ### `tp.Source`
 

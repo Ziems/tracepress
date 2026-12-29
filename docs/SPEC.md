@@ -344,13 +344,26 @@ files. Each file contains one nonempty native `result.history.model_dump_json()`
 | `steps` | `history > step` (one-based message ordinal) | `kind` (`entry`, `extract_fallback` or `tools`), `turn_budget`, `fields`, `iteration` (native label or `None`), `variables_info`, `inputs`, `outputs`, `code`, shared step columns |
 | `tool_calls` | `history > step > call` (zero-based request order within a turn) | `call_id`, `name`, `arguments`, `result`, `is_error`, `timestamp` (`None`) |
 
-A native DSPy `ToolCalls` wrapper under any field name yields one `tools` step per turn.
-`fields` preserves all non-tool fields (`{}` for RLM). `next_thought` supplies `reasoning`.
-Standalone tool turns have `inputs={}` when input and output roles are ambiguous. Only a
-successful ReAct `submit` with matching top-level fields supplies `outputs` and its JSON
-`message`. Requests appear in both `steps.tool_calls` and the `tool_calls` table. Results
-match by ID within a turn. Missing results leave `result` and `is_error` as `None`.
-A history cannot mix tool turns with RLM messages.
+A native DSPy `ToolCalls` wrapper under any field name yields one `tools` step per turn,
+even with zero requests. `fields` preserves all non-tool fields (`{}` for RLM).
+Standalone tool turns leave `inputs` and `outputs` empty and keep fields named
+`turn_budget` or `next_thought` in `fields` without promoting them to metadata.
+
+ReAct turns use the canonical `tool_calls` field and a DSPy 3.5 turn budget. The reader
+recognizes the budget text or a matching `turn_budget` output that replaced it during submission.
+The last successful `submit` result must match the corresponding top-level output fields.
+These fields supply `outputs` and, when nonempty, their JSON text supplies `message`.
+The reader checks outputs before extracting metadata: a submitted `turn_budget` or
+`next_thought` stays an output instead of supplying the step's `turn_budget` or `reasoning`.
+A tool named `submit` alone does not identify a ReAct turn.
+
+Requests appear in both `steps.tool_calls` and the `tool_calls` table. Results match by ID
+within a turn. When both sides lack IDs, the reader pairs by exact tool name only if there
+is one ID-less request and one ID-less result of that name in the turn. It never pairs by
+position. Ambiguous matches, unmatched results, and contradictory records are rejected.
+A request without a result has `result=None, is_error=None`, distinct from a recorded
+successful null result (`result=None, is_error=False`). A history cannot mix tool turns
+with RLM messages.
 
 For RLM, keys before `repl_entry` are inputs; keys after it are outputs. `iteration` and `variables_info`
 are exposed separately. Input/output dictionaries preserve order and JSON types without filling
