@@ -292,6 +292,7 @@ Readers live under `tp.read.*` (bounded) and `tp.watch.*` (live).
 | `tp.read.otel` | OpenTelemetry spans (GenAI, OpenInference, OpenLLMetry) as OTLP JSON | trace > span, trace > step | v1 |
 | `tp.watch.otlp` | Live OTLP/HTTP receiver (protobuf or JSON) | trace > span, trace > step | v1 |
 | `tp.read.dspy` | Native DSPy 3.5 `dspy.RLM` history JSON | history > step | v1 |
+| `tp.read.hexagon` | External run event headers from the Hexagon SDK | run > step | v1 |
 | `tp.read.chatgpt` | ChatGPT conversation exports | conversation > message (branching tree) | planned |
 
 OpenTelemetry and ChatGPT exports are trees of variable depth, not fixed levels. The

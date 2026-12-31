@@ -116,6 +116,8 @@ For live or streamed traces, use the `tracepress-stream-traces` skill instead.
      tokens and `n_tool_errors` (Claude Code adds `title`, `n_subagents`). Subagent steps have
      `is_sidechain=True` and an `agent_id`. Harness-injected messages are `source="system"`.
      These are private: don't copy their contents into files the user didn't ask for.
+   - `tp.read.hexagon(run_ids, client=client)`: snapshot selected external runs (`runs`, `steps`).
+     Group by `run` and use `kind` to locate the last recorded event. Payloads are omitted.
    - `tp.read.otel(path)`: OTLP JSON span files. Hierarchy `trace > step` (and `trace > span`).
      Tables `traces` (status, error, tokens, input/output), `spans` (the raw tree:
      `parent_span_id, depth, span_type, attributes`), `steps` (with `agent_name, service_name`)

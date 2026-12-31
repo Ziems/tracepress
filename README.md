@@ -79,7 +79,7 @@ npx skills add Ziems/tracepress
 ```
 
 **Works with:** [Harbor](https://github.com/harbor-framework/harbor) jobs, ATIF trajectories,
-Claude Code and Codex sessions, DSPy RLM histories, and OpenTelemetry (GenAI conventions, OpenInference, OpenLLMetry),
+Claude Code and Codex sessions, DSPy RLM histories, Hexagon external runs, and OpenTelemetry (GenAI conventions, OpenInference, OpenLLMetry),
 from files or live. **Models:** OpenRouter, Portkey, TypeSafe's Jev, locally hosted models
 (Ollama, vLLM), or anything DSPy supports.
 
