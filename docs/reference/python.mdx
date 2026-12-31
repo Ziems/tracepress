@@ -48,6 +48,7 @@ See [Load trace sources](/guides/sources).
 |---|---|---|
 | `tp.read.harbor(path, tasks=None, limit=None)` | A Harbor job, its `trials/` directory, or a directory of jobs. | `trials`, `steps`, `tool_calls`, `tests` (`dataset > task > trial > step`) |
 | `tp.read.atif(path)` | ATIF trajectories: a file, directory, glob or list. | `trajectories`, `steps`, `tool_calls` (`trajectory > step`) |
+| `tp.read.hexagon(run_ids, *, client=None)` | A snapshot of one or more Hexagon external runs. | `runs` (`run`), `steps` (`run > step`) |
 | `tp.read.dspy(path)` | Native DSPy 3.5 `dspy.RLM` history JSON: a file, recursive directory, glob or list of files. | `histories` (`history`), `steps` (`history > step`) |
 | `tp.read.claude_code(path=None, project=None, limit=None, subagents=True, inherited=False)` | Claude Code or Agent SDK sessions, `~/.claude/projects` by default. | `sessions`, `steps`, `tool_calls` (`project > session > step`) |
 | `tp.read.codex(path=None, project=None, limit=None)` | Codex CLI sessions, `~/.codex/sessions` by default. | same as Claude Code |
@@ -56,6 +57,25 @@ See [Load trace sources](/guides/sources).
 | `tp.replay(source, speed=None, seed=0, drop_closes=0.0, shuffle_within=0, duplicates=0.0, start=None)` | A stored source played back as a stream, in timestamp order. `speed=30` is 30x real time. `start` (a time) puts every table on one clock; by default each starts from its own first row. The other arguments inject faults for testing. | same as `source` |
 | `tp.from_pandas(df, levels)` | A DataFrame; `levels` are the key columns, outermost first. | a single table |
 | `tp.from_rows(rows, schema=None)` | Rows you collected earlier. Pass `schema=` to keep grain metadata. | a single table |
+
+### `tp.read.hexagon(run_ids, *, client=None)`
+
+Did the worker reach the tool result before the reader disconnected? Pass one external run ID or
+an iterable of IDs. Supply an existing Python SDK client, or install the optional
+[Hexagon SDK](https://github.com/NexusFox88/Hexagon/releases/tag/sdk-v0.2.0) on the control plane
+host to use `Hexagon.local()`.
+
+```python
+src = tp.read.hexagon(run_id)
+print(src.runs.collect())
+print([step.values["kind"] for step in src.steps.collect()])
+```
+
+Each run's state, start time and event count are captured when you create the source. Reading
+steps pages through the history up to that count. Call the reader again to see later events.
+A missing event raises an error. The run ID is the row key. Steps include timestamps and
+structural labels such as `agent.tool_result`. Custom labels become `custom`. Payloads, prompts
+and tool output stay out of the tables.
 
 ### `tp.read.dspy(path)`
 
