@@ -291,7 +291,7 @@ Readers live under `tp.read.*` (bounded) and `tp.watch.*` (live).
 | `tp.read.codex` | Codex CLI rollout `.jsonl` | project > session > step | v1 |
 | `tp.read.otel` | OpenTelemetry spans (GenAI, OpenInference, OpenLLMetry) as OTLP JSON | trace > span, trace > step | v1 |
 | `tp.watch.otlp` | Live OTLP/HTTP receiver (protobuf or JSON) | trace > span, trace > step | v1 |
-| `tp.read.dspy` | Native DSPy 3.5 `dspy.RLM` history JSON | history > step | v1 |
+| `tp.read.dspy` | Native DSPy 3.5 RLM or tool-call history JSON | history > step > call | v1 |
 | `tp.read.chatgpt` | ChatGPT conversation exports | conversation > message (branching tree) | planned |
 
 OpenTelemetry and ChatGPT exports are trees of variable depth, not fixed levels. The
@@ -333,7 +333,7 @@ Streaming:
 - `trajectory.json` appears to be written once, when the agent finishes, so live step-level
   streaming would need per-agent log tailing (e.g. Claude Code session `.jsonl`). Later.
 
-### DSPy RLM source
+### DSPy source
 
 `tp.read.dspy(path)` takes one JSON file, a recursively searched directory, a glob, or a list of
 files. Each file contains one nonempty native `result.history.model_dump_json()` object.
@@ -341,9 +341,31 @@ files. Each file contains one nonempty native `result.history.model_dump_json()`
 | Table | Grain | Columns |
 |---|---|---|
 | `histories` | `history` (path string) | `n_steps` (message count), `n_executions` (`entry` count), `outputs` (last message's output fields or `{}`) |
-| `steps` | `history > step` (one-based message ordinal) | `kind` (`entry` or `extract_fallback`), `iteration` (native label or `None`), `variables_info`, `inputs`, `outputs`, `code`, shared step columns |
+| `steps` | `history > step` (one-based message ordinal) | `kind` (`entry`, `extract_fallback` or `tools`), `turn_budget`, `fields`, `iteration` (native label or `None`), `variables_info`, `inputs`, `outputs`, `code`, shared step columns |
+| `tool_calls` | `history > step > call` (zero-based request order within a turn) | `call_id`, `name`, `arguments`, `result`, `is_error`, `timestamp` (`None`) |
 
-Keys before `repl_entry` are inputs; keys after it are outputs. `iteration` and `variables_info`
+A native DSPy `ToolCalls` wrapper under any field name yields one `tools` step per turn,
+even with zero requests. `fields` preserves all non-tool fields (`{}` for RLM).
+Standalone tool turns leave `inputs` and `outputs` empty and keep fields named
+`turn_budget` or `next_thought` in `fields` without promoting them to metadata.
+
+ReAct turns use the canonical `tool_calls` field and a DSPy 3.5 turn budget. The reader
+recognizes the budget text or a matching `turn_budget` output that replaced it during submission.
+The last successful `submit` result must match the corresponding top-level output fields.
+These fields supply `outputs` and, when nonempty, their JSON text supplies `message`.
+The reader checks outputs before extracting metadata: a submitted `turn_budget` or
+`next_thought` stays an output instead of supplying the step's `turn_budget` or `reasoning`.
+A tool named `submit` alone does not identify a ReAct turn.
+
+Requests appear in both `steps.tool_calls` and the `tool_calls` table. Results match by ID
+within a turn. When both sides lack IDs, the reader pairs by exact tool name only if there
+is one ID-less request and one ID-less result of that name in the turn. It never pairs by
+position. Ambiguous matches, unmatched results, and contradictory records are rejected.
+A request without a result has `result=None, is_error=None`, distinct from a recorded
+successful null result (`result=None, is_error=False`). A history cannot mix tool turns
+with RLM messages.
+
+For RLM, keys before `repl_entry` are inputs; keys after it are outputs. `iteration` and `variables_info`
 are exposed separately. Input/output dictionaries preserve order and JSON types without filling
 in missing fields. Inline base64 media URLs are omitted. Entries use `code` as `message` and interpreter output as
 `observation`. Fallbacks use the JSON text of `outputs` as `message`. Every step has

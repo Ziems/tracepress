@@ -1,6 +1,6 @@
 ---
 name: tracepress-analyze-traces
-description: Analyze agent traces (Harbor jobs, ATIF trajectories, DSPy RLM histories) with TracePress, LLM-powered map/reduce in Python. Use when asked to find failure modes, summarize or compare agent runs, explain why trials failed, or dig into steps, trials, tasks or benchmarks of agent traces.
+description: Analyze agent traces (Harbor jobs, ATIF trajectories, DSPy RLM and tool-call histories) with TracePress, LLM-powered map/reduce in Python. Use when asked to find failure modes, summarize or compare agent runs, explain why trials failed, or dig into steps, trials, tasks or benchmarks of agent traces.
 ---
 
 # Analyzing agent traces with TracePress
@@ -99,14 +99,20 @@ For live or streamed traces, use the `tracepress-stream-traces` skill instead.
    file per trajectory, a `.jsonl` bundle with one per line, a directory of either, or a glob.
    Images in tool results are replaced with `[image omitted]`.
 
-   `tp.read.dspy(path)` reads one native DSPy 3.5 `dspy.RLM` history per JSON file (save it with
+   `tp.read.dspy(path)` reads one native DSPy 3.5 RLM or tool-call history per JSON file (save it with
    `result.history.model_dump_json()`). Use a file, recursive directory, glob or list of files.
-   Don't sort the JSON keys: their positions around `repl_entry` separate inputs from outputs.
+   For RLM, don't sort the JSON keys: their positions around `repl_entry` separate inputs from outputs.
    `histories` has `n_steps`, `n_executions` and final `outputs`; `steps` has one row per
    message (`history > step`). For local inspection, use
    `src.steps.filter(lambda r: r.kind == "entry").select("code", "observation").collect()`.
-   The repo's `uv run python examples/explore_dspy.py histories/` summarizes these histories
-   offline. Histories can contain sensitive data; `--analyze` sends selected fields to OpenAI.
+   For tool turns (including ReAct), inspect `fields` on `kind="tools"` steps, which also keep
+   turns with no requests. Standalone fields named `turn_budget` or `next_thought` stay in
+   `fields` without becoming step metadata. Use `src.tool_calls.filter(lambda r: r.is_error).collect()`
+   for failed calls. A missing result has `is_error=None`, not `False`.
+   The repo's `uv run python examples/explore_dspy.py histories/` summarizes RLM histories
+   offline. For HoVer, use `uv run python examples/explore_dspy_tools.py histories/ --metadata metadata.json`.
+   The offline score summary keeps runs without searches; `--analyze` summarizes searches only.
+   Histories can contain sensitive data; `--analyze` sends selected fields to the configured model.
 
    Other sources, all with `steps` and `tool_calls` tables in the same step columns (so
    the same signatures work), plus `is_error` on each call:
